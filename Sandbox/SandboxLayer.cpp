@@ -1,22 +1,21 @@
 #include "SandboxLayer.h"
 
 #include <chrono>
-#include <cstddef>
+#include <cmath>
 #include <cstdio>
-#include <filesystem>
 #include <string>
-#include <vector>
-
-#include <glm/gtc/matrix_transform.hpp>
 
 #include "GamesEngine/Core/Application.h"
 #include "GamesEngine/Core/FileSystem.h"
 #include "GamesEngine/Core/Log.h"
 #include "GamesEngine/Platform/Input.h"
 #include "GamesEngine/RHI/BackendFactory.h"
+#include "GamesEngine/RHI/RHIDevice.h"
 #include "GamesEngine/Render/Geometry/CubeGeometry.h"
+#include "GamesEngine/Renderer/Renderer.h"
 #include "GamesEngine/Scene/Components/CameraComponent.h"
 #include "GamesEngine/Scene/Components/MaterialComponent.h"
+#include "GamesEngine/Scene/Components/MeshComponent.h"
 #include "GamesEngine/Scene/Components/TransformComponent.h"
 #include "GamesEngine/Scene/SceneSerializer.h"
 #include "OpenGLBackend.h"
@@ -26,55 +25,16 @@ namespace sandbox
     namespace
     {
         constexpr std::uint32_t kDemoEntityCount = 1000;
-        constexpr float kCubeHalfExtent = 0.75f;
-        constexpr std::uint32_t kCheckerSize = 64;
-        constexpr std::uint32_t kCheckerBlockSize = 8;
+        constexpr float kCubeHalfExtent = 0.5f;
+        constexpr float kCubeSpacing = 1.35f;
+        constexpr const char* kCubeMeshName = "primitive://cube";
 
-        const char* kCubeVertexShader = R"(#version 450 core
-layout(location = 0) in vec3 aPosition;
-layout(location = 1) in vec3 aNormal;
-layout(location = 2) in vec2 aUv;
-
-uniform mat4 uMVP;
-uniform mat4 uModel;
-
-out vec3 vWorldNormal;
-out vec2 vUv;
-
-void main()
-{
-    vUv = aUv;
-    // 只有旋转和均匀缩放，法线直接用模型的 3x3 部分即可
-    vWorldNormal = mat3(uModel) * aNormal;
-    gl_Position = uMVP * vec4(aPosition, 1.0);
-}
-)";
-
-        const char* kCubeFragmentShader = R"(#version 450 core
-in vec3 vWorldNormal;
-in vec2 vUv;
-
-uniform sampler2D uTexture;
-uniform vec3 uLightDirection; // 指向光源的单位向量
-uniform vec3 uLightColor;
-uniform float uAmbient;
-
-out vec4 FragColor;
-
-void main()
-{
-    vec3 normal = normalize(vWorldNormal);
-    vec3 lightDir = normalize(uLightDirection);
-
-    float lambert = max(dot(normal, lightDir), 0.0);
-    vec3 baseColor = texture(uTexture, vUv).rgb;
-    vec3 color = baseColor * (uAmbient + lambert * uLightColor);
-
-    // 简单 gamma 校正，避免中间调过暗
-    color = pow(color, vec3(1.0 / 2.2));
-    FragColor = vec4(color, 1.0);
-}
-)";
+        glm::vec3 LatticeColors(std::uint32_t index)
+        {
+            // 按格点做一点颜色变化，便于观察每个立方体的独立性
+            const float hue = static_cast<float>(index % 17u) / 17.0f;
+            return glm::vec3(0.45f + 0.45f * hue, 0.55f, 0.95f - 0.45f * hue);
+        }
     }
 
     SandboxLayer::SandboxLayer() : Layer("SandboxLayer") {}
@@ -86,28 +46,39 @@ void main()
         auto& window = ge::Application::Get().GetWindow();
         m_Scene.OnViewportResize(window.GetFramebufferWidth(), window.GetFramebufferHeight());
 
-        // ---- 摄像机实体 ----
+        // ---- 摄像机实体：站在格点外面看向中心 ----
         m_CameraEntity = m_Scene.CreateEntity("Main Camera");
+        m_CameraController.SetPosition({0.0f, 6.0f, 18.0f});
+        m_CameraController.SetYawPitch(-90.0f, -6.4f);
+
         auto& cameraTransform = m_Scene.GetRegistry().AddComponent<ge::TransformComponent>(m_CameraEntity);
         cameraTransform.Position = m_CameraController.GetPosition();
         cameraTransform.Rotation = m_CameraController.GetEulerRotations();
         cameraTransform.Dirty = true;
-        m_Scene.GetRegistry().AddComponent<ge::CameraComponent>(m_CameraEntity, 55.0f, 0.1f, 1000.0f);
+        m_Scene.GetRegistry().AddComponent<ge::CameraComponent>(m_CameraEntity, 55.0f, 0.1f, 500.0f);
 
-        BuildDemoScene(kDemoEntityCount);
+        BuildCubeLattice(kDemoEntityCount);
 
-        // ---- 层级验证：Root 带 4 个孩子 ----
+        // ---- 层级验证：Root 带 4 个孩子（子节点也带网格） ----
         const ge::Entity root = m_Scene.CreateEntity("Root");
         auto& rootTransform = m_Scene.GetRegistry().AddComponent<ge::TransformComponent>(root);
-        rootTransform.Position = {3.0f, 0.0f, 0.0f};
+        rootTransform.Position = {0.0f, 9.0f, 0.0f};
         rootTransform.Dirty = true;
 
         for (int i = 0; i < 4; ++i)
         {
             const ge::Entity child = m_Scene.CreateEntity("Child " + std::to_string(i));
             auto& childTransform = m_Scene.GetRegistry().AddComponent<ge::TransformComponent>(child);
-            childTransform.Position = {0.0f, 0.0f, static_cast<float>(i) * 1.5f};
+            childTransform.Position = {static_cast<float>(i) * 2.0f - 3.0f, 0.0f, 0.0f};
+            childTransform.Scale = glm::vec3(0.6f);
             childTransform.Dirty = true;
+
+            auto& childMesh = m_Scene.GetRegistry().AddComponent<ge::MeshComponent>(child);
+            childMesh.SourcePath = kCubeMeshName;
+
+            auto& childMaterial = m_Scene.GetRegistry().AddComponent<ge::MaterialComponent>(child);
+            childMaterial.Albedo = {0.95f, 0.75f, 0.35f, 1.0f};
+
             m_Scene.SetParent(child, root);
         }
 
@@ -140,184 +111,70 @@ void main()
             return false;
         }
 
-        CreateCubeResources();
-        CreateCheckerTexture();
-
-        const bool ready = m_VertexBuffer != nullptr && m_IndexBuffer != nullptr && m_Pipeline != nullptr &&
-                           m_CommandBuffer != nullptr && m_Texture != nullptr && m_Sampler != nullptr;
-        if (ready)
+        m_Renderer = std::make_unique<ge::Renderer>(*m_Device);
+        if (!m_Renderer->IsValid())
         {
-            GE_INFO("RHI 渲染就绪：{0} / {1}（立方体 {2} 个索引）", m_Device->GetBackendName(),
-                    m_Device->GetAdapterName(), m_IndexCount);
+            GE_CORE_ERROR("Renderer 初始化失败");
+            return false;
         }
-        return ready;
-    }
 
-    void SandboxLayer::CreateCubeResources()
-    {
-        // 几何数据来自 Engine 的公共几何模块，绕序由单元测试保证
         const auto vertices = ge::geometry::MakeCubeVertices(kCubeHalfExtent);
         const auto indices = ge::geometry::MakeCubeIndices();
-
-        ge::rhi::BufferDesc vertexDesc;
-        vertexDesc.Size = sizeof(ge::geometry::MeshVertex) * vertices.size();
-        vertexDesc.Usage = ge::rhi::BufferUsage::Vertex;
-        m_VertexBuffer = m_Device->CreateBuffer(vertexDesc, vertices.data());
-
-        ge::rhi::BufferDesc indexDesc;
-        indexDesc.Size = sizeof(std::uint32_t) * indices.size();
-        indexDesc.Usage = ge::rhi::BufferUsage::Index;
-        m_IndexBuffer = m_Device->CreateBuffer(indexDesc, indices.data());
-        m_IndexCount = static_cast<std::uint32_t>(indices.size());
-
-        ge::rhi::ShaderDesc shaderDesc;
-        shaderDesc.DebugName = "SandboxCube";
-        shaderDesc.VertexSource = kCubeVertexShader;
-        shaderDesc.FragmentSource = kCubeFragmentShader;
-        m_Shader = m_Device->CreateShader(shaderDesc);
-
-        ge::rhi::PipelineDesc pipelineDesc;
-        pipelineDesc.Shader = m_Shader;
-        pipelineDesc.Layout.Stride = sizeof(ge::geometry::MeshVertex);
-        pipelineDesc.Layout.Attributes = {
-            {0, 3, static_cast<std::uint32_t>(offsetof(ge::geometry::MeshVertex, Position)), false},
-            {1, 3, static_cast<std::uint32_t>(offsetof(ge::geometry::MeshVertex, Normal)), false},
-            {2, 2, static_cast<std::uint32_t>(offsetof(ge::geometry::MeshVertex, Uv)), false},
-        };
-        pipelineDesc.Topology = ge::rhi::PrimitiveTopology::TriangleList;
-        pipelineDesc.Cull = ge::rhi::CullMode::Back;
-        pipelineDesc.DepthTest = true;
-        pipelineDesc.DepthWrite = true;
-        pipelineDesc.Blend = ge::rhi::BlendMode::Disabled;
-        m_Pipeline = m_Device->CreatePipeline(pipelineDesc);
-
-        m_CommandBuffer = m_Device->CreateCommandBuffer();
-    }
-
-    void SandboxLayer::CreateCheckerTexture()
-    {
-        std::vector<std::uint8_t> pixels(static_cast<std::size_t>(kCheckerSize) * kCheckerSize * 4u);
-
-        const std::uint8_t colorA[3] = {235, 205, 160};
-        const std::uint8_t colorB[3] = {58, 96, 150};
-
-        for (std::uint32_t y = 0; y < kCheckerSize; ++y)
+        const ge::MeshHandle cubeMesh = m_Renderer->CreateMeshFromGeometry(
+            kCubeMeshName, vertices.data(), static_cast<std::uint32_t>(vertices.size()),
+            indices.data(), static_cast<std::uint32_t>(indices.size()));
+        if (cubeMesh == ge::kInvalidMeshHandle)
         {
-            for (std::uint32_t x = 0; x < kCheckerSize; ++x)
-            {
-                const bool isA = ((x / kCheckerBlockSize) + (y / kCheckerBlockSize)) % 2 == 0;
-                const std::uint8_t* color = isA ? colorA : colorB;
-
-                const std::size_t offset = (static_cast<std::size_t>(y) * kCheckerSize + x) * 4u;
-                pixels[offset + 0] = color[0];
-                pixels[offset + 1] = color[1];
-                pixels[offset + 2] = color[2];
-                pixels[offset + 3] = 255;
-            }
+            GE_CORE_ERROR("立方体网格创建失败");
+            return false;
         }
 
-        ge::rhi::TextureDesc textureDesc;
-        textureDesc.Width = kCheckerSize;
-        textureDesc.Height = kCheckerSize;
-        textureDesc.Format = ge::rhi::TextureFormat::RGBA8_SRGB;
-        textureDesc.DebugName = "Checkerboard";
-        m_Texture = m_Device->CreateTexture(textureDesc, pixels.data());
+        m_Renderer->SetDirectionalLight(glm::vec3(0.45f, 0.8f, 0.55f), glm::vec3(1.0f, 0.97f, 0.92f), 0.18f);
+        m_Renderer->SetClearColor({0.07f, 0.08f, 0.10f, 1.0f});
 
-        ge::rhi::SamplerDesc samplerDesc;
-        samplerDesc.MinFilter = ge::rhi::FilterMode::Linear;
-        samplerDesc.MagFilter = ge::rhi::FilterMode::Linear;
-        samplerDesc.WrapU = ge::rhi::WrapMode::Repeat;
-        samplerDesc.WrapV = ge::rhi::WrapMode::Repeat;
-        samplerDesc.UseMipmaps = false;
-        m_Sampler = m_Device->CreateSampler(samplerDesc);
+        GE_INFO("渲染就绪：{0} / {1}", m_Device->GetBackendName(), m_Device->GetAdapterName());
+        return true;
     }
 
-    void SandboxLayer::RenderFrame(float deltaTime)
-    {
-        if (!m_Device || !m_CommandBuffer || !m_Pipeline)
-        {
-            return;
-        }
-
-        m_CubeAngleDegrees += deltaTime * 35.0f;
-
-        auto& registry = m_Scene.GetRegistry();
-        if (!registry.HasComponent<ge::CameraComponent>(m_CameraEntity))
-        {
-            return;
-        }
-
-        const auto& camera = registry.GetComponent<ge::CameraComponent>(m_CameraEntity).Camera;
-        const glm::mat4 view = camera.GetViewMatrix();
-        const glm::mat4 projection = camera.GetProjectionMatrix();
-
-        glm::mat4 model(1.0f);
-        model = glm::rotate(model, glm::radians(m_CubeAngleDegrees), glm::vec3(0.0f, 1.0f, 0.0f));
-        model = glm::rotate(model, glm::radians(18.0f), glm::vec3(1.0f, 0.0f, 0.0f));
-        const glm::mat4 mvp = projection * view * model;
-
-        const auto& window = ge::Application::Get().GetWindow();
-
-        ge::rhi::RenderPassDesc pass;
-        pass.ViewportSize = {0, 0, window.GetFramebufferWidth(), window.GetFramebufferHeight()};
-        pass.ClearColor = {0.07f, 0.08f, 0.10f, 1.0f};
-
-        m_Device->BeginFrame();
-        m_CommandBuffer->Begin();
-        m_CommandBuffer->BeginRenderPass(pass);
-
-        m_CommandBuffer->SetPipeline(m_Pipeline.get());
-        m_CommandBuffer->BindTexture(0, m_Texture.get());
-        m_CommandBuffer->BindSampler(0, m_Sampler.get());
-
-        m_CommandBuffer->SetUniform("uMVP", mvp);
-        m_CommandBuffer->SetUniform("uModel", model);
-        m_CommandBuffer->SetUniform("uTexture", 0);
-        m_CommandBuffer->SetUniform("uLightDirection", glm::normalize(glm::vec3(0.45f, 0.8f, 0.55f)));
-        m_CommandBuffer->SetUniform("uLightColor", glm::vec3(1.0f, 0.97f, 0.92f));
-        m_CommandBuffer->SetUniform("uAmbient", 0.18f);
-
-        m_CommandBuffer->BindVertexBuffer(m_VertexBuffer.get());
-        m_CommandBuffer->BindIndexBuffer(m_IndexBuffer.get(), ge::rhi::IndexFormat::UInt32);
-        m_CommandBuffer->DrawIndexed(m_IndexCount);
-
-        m_CommandBuffer->EndRenderPass();
-        m_CommandBuffer->End();
-        m_Device->EndFrame();
-    }
-
-    void SandboxLayer::BuildDemoScene(std::uint32_t entityCount)
+    void SandboxLayer::BuildCubeLattice(std::uint32_t entityCount)
     {
         const auto start = std::chrono::high_resolution_clock::now();
         auto& registry = m_Scene.GetRegistry();
 
-        constexpr std::uint32_t columns = 10;
+        // 1000 = 10 x 10 x 10，以原点为中心排布
+        const std::uint32_t side = static_cast<std::uint32_t>(std::round(std::cbrt(static_cast<double>(entityCount))));
+        const std::uint32_t columns = side > 0 ? side : 1;
+        const float offset = static_cast<float>(columns - 1) * 0.5f;
+
         for (std::uint32_t i = 0; i < entityCount; ++i)
         {
-            const ge::Entity entity = m_Scene.CreateEntity("Entity " + std::to_string(i));
+            const std::uint32_t x = i % columns;
+            const std::uint32_t y = (i / columns) % columns;
+            const std::uint32_t z = i / (columns * columns);
+
+            const ge::Entity entity = m_Scene.CreateEntity("Cube " + std::to_string(i));
 
             auto& transform = registry.AddComponent<ge::TransformComponent>(entity);
-            transform.Position = {static_cast<float>(i % columns) * 1.2f - 6.0f,
-                                  0.0f,
-                                  static_cast<float>(i / columns) * 1.2f - 60.0f};
-            transform.Rotation = {0.0f, static_cast<float>(i % 360), 0.0f};
+            transform.Position = {(static_cast<float>(x) - offset) * kCubeSpacing,
+                                  (static_cast<float>(y) - offset) * kCubeSpacing + 2.0f,
+                                  (static_cast<float>(z) - offset) * kCubeSpacing};
             transform.Dirty = true;
 
+            auto& mesh = registry.AddComponent<ge::MeshComponent>(entity);
+            mesh.SourcePath = kCubeMeshName;
+
             auto& material = registry.AddComponent<ge::MaterialComponent>(entity);
-            material.Albedo = {0.35f + 0.6f * static_cast<float>(i % 7) / 7.0f, 0.4f,
-                               0.9f - 0.5f * static_cast<float>(i % 5) / 5.0f, 1.0f};
-            material.Roughness = 0.35f;
+            material.Albedo = glm::vec4(LatticeColors(i), 1.0f);
+            material.Roughness = 0.45f;
         }
 
         const auto end = std::chrono::high_resolution_clock::now();
-        GE_INFO("创建 {0} 个实体耗时 {1:.2f} ms", entityCount,
+        GE_INFO("创建 {0} 个立方体实体（{1}x{1}x{1} 格点）耗时 {2:.2f} ms", entityCount, columns,
                 std::chrono::duration<double, std::milli>(end - start).count());
     }
 
     void SandboxLayer::OnSerializationSmokeTest()
     {
-        // 存到可执行文件旁的 Saved/ 目录（和商用引擎的 Saved 目录惯例一致），
-        // 不依赖 TEMP 环境变量——某些受限环境里 TEMP 不可写
         const auto path = ge::FileSystem::GetExecutableDir() / "Saved" / "sandbox_scene.json";
 
         const auto saveStart = std::chrono::high_resolution_clock::now();
@@ -348,13 +205,7 @@ void main()
             m_Device->WaitIdle();
         }
 
-        m_CommandBuffer.reset();
-        m_Pipeline.reset();
-        m_Shader.reset();
-        m_Sampler.reset();
-        m_Texture.reset();
-        m_IndexBuffer.reset();
-        m_VertexBuffer.reset();
+        m_Renderer.reset();
         m_Device.reset();
 
         GE_INFO("SandboxLayer 已卸载（共 {0} 次 OnUpdate）", m_UpdateCount);
@@ -371,6 +222,21 @@ void main()
         }
     }
 
+    void SandboxLayer::RenderFrame()
+    {
+        if (!m_Renderer)
+        {
+            return;
+        }
+
+        const auto& window = ge::Application::Get().GetWindow();
+        m_Renderer->SetViewportSize(window.GetFramebufferWidth(), window.GetFramebufferHeight());
+
+        m_Device->BeginFrame();
+        m_Renderer->Render(m_Scene);
+        m_Device->EndFrame();
+    }
+
     void SandboxLayer::OnUpdate(float deltaTime)
     {
         ++m_UpdateCount;
@@ -385,12 +251,12 @@ void main()
         m_CameraController.OnUpdate(deltaTime);
         UpdateCameraFromController();
 
-        const auto start = std::chrono::high_resolution_clock::now();
+        const auto sceneStart = std::chrono::high_resolution_clock::now();
         m_Scene.OnUpdate(deltaTime);
-        const auto end = std::chrono::high_resolution_clock::now();
-        m_LastSceneUpdateMs = std::chrono::duration<double, std::milli>(end - start).count();
+        const auto sceneEnd = std::chrono::high_resolution_clock::now();
+        m_LastSceneUpdateMs = std::chrono::duration<double, std::milli>(sceneEnd - sceneStart).count();
 
-        RenderFrame(deltaTime);
+        RenderFrame();
 
         m_TitleAccumulator += deltaTime;
         if (m_TitleAccumulator >= 0.25f)
@@ -404,12 +270,13 @@ void main()
         if (m_StatsAccumulator >= 2.0f)
         {
             const float fps = m_StatsAccumulator > 0.0f ? static_cast<float>(m_StatsFrames) / m_StatsAccumulator : 0.0f;
+            const auto& stats = m_Renderer ? m_Renderer->GetStats() : ge::RendererStats{};
             const glm::vec3 cameraPosition = m_CameraController.GetPosition();
 
-            GE_INFO("FPS {0:.1f} | 实体 {1} | 场景 {2:.3f} ms/帧 | 摄像机 ({3:.2f}, {4:.2f}, {5:.2f}) | {6}",
-                    fps, m_Scene.GetRegistry().GetEntityCount(), m_LastSceneUpdateMs,
-                    cameraPosition.x, cameraPosition.y, cameraPosition.z,
-                    m_Device ? m_Device->GetBackendName() : "无 RHI");
+            GE_INFO("FPS {0:.1f} | 实体 {1} | 可见 {2} | Draw {3} | 场景 {4:.2f}ms 收集 {5:.2f}ms 排序 {6:.3f}ms 提交 {7:.2f}ms | 摄像机 ({8:.1f}, {9:.1f}, {10:.1f})",
+                    fps, m_Scene.GetRegistry().GetEntityCount(), stats.VisibleMeshes, stats.DrawCalls,
+                    m_LastSceneUpdateMs, stats.CollectTimeMs, stats.SortTimeMs, stats.SubmitTimeMs,
+                    cameraPosition.x, cameraPosition.y, cameraPosition.z);
 
             m_StatsAccumulator = 0.0f;
             m_StatsFrames = 0;
@@ -419,12 +286,14 @@ void main()
     void SandboxLayer::UpdateWindowTitle()
     {
         const glm::vec3& p = m_CameraController.GetPosition();
+        const auto& stats = m_Renderer ? m_Renderer->GetStats() : ge::RendererStats{};
 
         char buffer[256] = {};
-        const int written = std::snprintf(buffer, sizeof(buffer),
-                                          "GamesEngine Sandbox | %zu entities | pos(%.2f, %.2f, %.2f) | scene %.3f ms | %s",
-                                          m_Scene.GetRegistry().GetEntityCount(), p.x, p.y, p.z, m_LastSceneUpdateMs,
-                                          ge::Input::IsCursorLocked() ? "鼠标锁定 (F1 解锁)" : "F1 锁定鼠标");
+        const int written = std::snprintf(
+            buffer, sizeof(buffer),
+            "GamesEngine Sandbox | %u meshes / %u draws | pos(%.1f, %.1f, %.1f) | scene %.2f ms | %s",
+            stats.VisibleMeshes, stats.DrawCalls, p.x, p.y, p.z, m_LastSceneUpdateMs,
+            ge::Input::IsCursorLocked() ? "鼠标锁定 (F1 解锁)" : "F1 锁定鼠标");
         if (written > 0)
         {
             ge::Application::Get().GetWindow().SetTitle(buffer);

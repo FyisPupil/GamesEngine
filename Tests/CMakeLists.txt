@@ -18,6 +18,7 @@ add_executable(EngineTests
     Scene/SceneTests.cpp
     Scene/SceneSerializerTests.cpp
     RHI/OpenGLOffscreenTests.cpp
+    Renderer/RendererTests.cpp
 )
 
 target_link_libraries(EngineTests PRIVATE

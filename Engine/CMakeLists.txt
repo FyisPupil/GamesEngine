@@ -29,6 +29,8 @@ set(ENGINE_SOURCES
     Source/Render/Camera/Camera.cpp
     Source/Render/Camera/CameraController.cpp
     Source/Render/Geometry/CubeGeometry.cpp
+    Source/Renderer/RenderQueue.cpp
+    Source/Renderer/Renderer.cpp
     Source/Scene/Scene.cpp
     Source/Scene/SceneManager.cpp
     Source/Scene/SceneSerializer.cpp
