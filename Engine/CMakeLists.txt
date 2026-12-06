@@ -28,6 +28,7 @@ set(ENGINE_SOURCES
     Source/RHI/BackendFactory.cpp
     Source/Render/Camera/Camera.cpp
     Source/Render/Camera/CameraController.cpp
+    Source/Render/Geometry/CubeGeometry.cpp
     Source/Scene/Scene.cpp
     Source/Scene/SceneManager.cpp
     Source/Scene/SceneSerializer.cpp

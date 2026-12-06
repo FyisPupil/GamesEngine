@@ -6,9 +6,12 @@
 
 #include "GLBuffer.h"
 #include "GLCommandBuffer.h"
+#include "GLFramebuffer.h"
 #include "GLLoader.h"
 #include "GLPipeline.h"
+#include "GLSampler.h"
 #include "GLShader.h"
+#include "GLTexture.h"
 #include "GamesEngine/Core/Log.h"
 
 namespace ge::rhi
@@ -68,6 +71,67 @@ namespace ge::rhi
     std::unique_ptr<RHICommandBuffer> GLDevice::CreateCommandBuffer()
     {
         return std::make_unique<GLCommandBuffer>();
+    }
+
+    std::unique_ptr<RHITexture> GLDevice::CreateTexture(const TextureDesc& desc, const void* initialData)
+    {
+        return std::make_unique<GLTexture>(desc, initialData);
+    }
+
+    std::unique_ptr<RHISampler> GLDevice::CreateSampler(const SamplerDesc& desc)
+    {
+        return std::make_unique<GLSampler>(desc);
+    }
+
+    std::unique_ptr<RHIFramebuffer> GLDevice::CreateFramebuffer(const FramebufferDesc& desc)
+    {
+        return std::make_unique<GLFramebuffer>(desc);
+    }
+
+    bool GLDevice::ReadPixels(RHIFramebuffer* framebuffer,
+                              std::uint32_t width,
+                              std::uint32_t height,
+                              std::vector<std::uint8_t>& out)
+    {
+        auto* glFramebuffer = dynamic_cast<GLFramebuffer*>(framebuffer);
+
+        std::uint32_t readWidth = width;
+        std::uint32_t readHeight = height;
+        if (glFramebuffer != nullptr)
+        {
+            readWidth = glFramebuffer->GetWidth();
+            readHeight = glFramebuffer->GetHeight();
+        }
+
+        if (readWidth == 0 || readHeight == 0)
+        {
+            GE_CORE_ERROR("ReadPixels：尺寸非法 {0}x{1}", readWidth, readHeight);
+            return false;
+        }
+
+        gl::BindFramebuffer(gl::GL_FRAMEBUFFER, glFramebuffer != nullptr ? glFramebuffer->GetHandle() : 0);
+        gl::PixelStorei(gl::GL_PACK_ALIGNMENT, 1);
+
+        out.resize(static_cast<std::size_t>(readWidth) * readHeight * 4u);
+        gl::ReadPixels(0, 0,
+                       static_cast<gl::GLsizei>(readWidth),
+                       static_cast<gl::GLsizei>(readHeight),
+                       gl::GL_RGBA,
+                       gl::GL_UNSIGNED_BYTE,
+                       out.data());
+
+        if (glFramebuffer != nullptr)
+        {
+            gl::BindFramebuffer(gl::GL_FRAMEBUFFER, 0);
+        }
+
+        const unsigned int error = gl::GetError();
+        if (error != 0)
+        {
+            GE_CORE_ERROR("ReadPixels：glGetError = 0x{0:x}", error);
+            return false;
+        }
+        return true;
     }
 
     void GLDevice::WaitIdle()

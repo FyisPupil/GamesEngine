@@ -18,6 +18,7 @@ namespace ge
         std::uint32_t Width = 1280;
         std::uint32_t Height = 720;
         bool VSync = true;
+        bool Visible = true; // 离屏测试用 false
         // 图形 API 上下文目标版本（阶段 03 用 GLAD 时按此请求）
         int GLMajor = 4;
         int GLMinor = 5;

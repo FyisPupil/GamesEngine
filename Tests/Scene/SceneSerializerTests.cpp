@@ -128,7 +128,7 @@ TEST(SceneSerializerTests, RoundTripPreservesComponents)
 TEST(SceneSerializerTests, SaveAndLoadFile)
 {
     const std::filesystem::path path =
-        std::filesystem::temp_directory_path() / "gamesengine_scene_serializer_test.json";
+        ge::FileSystem::GetExecutableDir() / "test_output" / "scene_serializer_test.json";
 
     ge::Scene source("FileScene");
     const ge::Entity entity = source.CreateEntity("OnlyEntity");

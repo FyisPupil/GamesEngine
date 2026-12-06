@@ -15,7 +15,8 @@ namespace
     protected:
         void SetUp() override
         {
-            m_Dir = fs::temp_directory_path() / "gamesengine_tests";
+            // 用可执行文件所在目录下的临时目录，避免依赖 TEMP 环境变量
+            m_Dir = ge::FileSystem::GetExecutableDir() / "test_output" / "filesystem";
             std::error_code ec;
             fs::remove_all(m_Dir, ec); // 每个用例从干净目录开始
             ASSERT_TRUE(ge::FileSystem::CreateDirectories(m_Dir));

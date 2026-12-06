@@ -83,6 +83,39 @@ namespace ge::gl
     constexpr GLbitfield GL_COLOR_BUFFER_BIT = 0x00004000;
     constexpr GLbitfield GL_DEPTH_BUFFER_BIT = 0x00000100;
 
+    // 纹理
+    constexpr GLenum GL_TEXTURE_2D = 0x0DE1;
+    constexpr GLenum GL_TEXTURE0 = 0x84C0;
+    constexpr GLenum GL_TEXTURE_MIN_FILTER = 0x2801;
+    constexpr GLenum GL_TEXTURE_MAG_FILTER = 0x2800;
+    constexpr GLenum GL_TEXTURE_WRAP_S = 0x2802;
+    constexpr GLenum GL_TEXTURE_WRAP_T = 0x2803;
+    constexpr GLenum GL_NEAREST = 0x2600;
+    constexpr GLenum GL_LINEAR = 0x2601;
+    constexpr GLenum GL_LINEAR_MIPMAP_LINEAR = 0x2703;
+    constexpr GLenum GL_REPEAT = 0x2901;
+    constexpr GLenum GL_CLAMP_TO_EDGE = 0x812F;
+    constexpr GLenum GL_MIRRORED_REPEAT = 0x8370;
+    constexpr GLenum GL_TEXTURE_MAG_FILTER_ALIAS = 0x2800;
+    constexpr GLenum GL_UNPACK_ALIGNMENT = 0x0CF5;
+    constexpr GLenum GL_PACK_ALIGNMENT = 0x0D05;
+
+    // 像素格式
+    constexpr GLenum GL_RGBA = 0x1908;
+    constexpr GLenum GL_RGB = 0x1907;
+    constexpr GLenum GL_RGBA8 = 0x8058;
+    constexpr GLenum GL_SRGB8_ALPHA8 = 0x8C43;
+    constexpr GLenum GL_UNSIGNED_BYTE = 0x1401;
+    constexpr GLenum GL_DEPTH_COMPONENT = 0x1902;
+    constexpr GLenum GL_DEPTH_COMPONENT24 = 0x81A6;
+
+    // 帧缓冲
+    constexpr GLenum GL_FRAMEBUFFER = 0x8D40;
+    constexpr GLenum GL_RENDERBUFFER = 0x8D41;
+    constexpr GLenum GL_COLOR_ATTACHMENT0 = 0x8CE0;
+    constexpr GLenum GL_DEPTH_ATTACHMENT = 0x8D00;
+    constexpr GLenum GL_FRAMEBUFFER_COMPLETE = 0x8CD5;
+
     // ---- 函数清单：新增 GL 函数时在这里加一行 ----
     // 格式：X(返回类型, 去掉 "gl" 前缀的名字, 参数列表)
 #define GE_GL_FUNCTION_LIST(X)                                                              \
@@ -135,9 +168,25 @@ namespace ge::gl
     X(void, BindTexture, (GLenum target, GLuint texture))                                     \
     X(void, ActiveTexture, (GLenum texture))                                                  \
     X(void, TexImage2D, (GLenum target, GLint level, GLint internalformat, GLsizei width, GLsizei height, GLint border, GLenum format, GLenum type, const void* pixels)) \
+    X(void, TexSubImage2D, (GLenum target, GLint level, GLint xoffset, GLint yoffset, GLsizei width, GLsizei height, GLenum format, GLenum type, const void* pixels)) \
     X(void, TexParameteri, (GLenum target, GLenum pname, GLint param))                        \
     X(void, GenerateMipmap, (GLenum target))                                                  \
     X(void, PixelStorei, (GLenum pname, GLint param))                                         \
+    X(void, GenSamplers, (GLsizei count, GLuint* samplers))                                   \
+    X(void, DeleteSamplers, (GLsizei count, const GLuint* samplers))                          \
+    X(void, BindSampler, (GLuint unit, GLuint sampler))                                       \
+    X(void, SamplerParameteri, (GLuint sampler, GLenum pname, GLint param))                   \
+    X(void, GenFramebuffers, (GLsizei n, GLuint* framebuffers))                               \
+    X(void, DeleteFramebuffers, (GLsizei n, const GLuint* framebuffers))                      \
+    X(void, BindFramebuffer, (GLenum target, GLuint framebuffer))                             \
+    X(void, FramebufferTexture2D, (GLenum target, GLenum attachment, GLenum textarget, GLuint texture, GLint level)) \
+    X(GLenum, CheckFramebufferStatus, (GLenum target))                                        \
+    X(void, GenRenderbuffers, (GLsizei n, GLuint* renderbuffers))                             \
+    X(void, DeleteRenderbuffers, (GLsizei n, const GLuint* renderbuffers))                    \
+    X(void, BindRenderbuffer, (GLenum target, GLuint renderbuffer))                           \
+    X(void, RenderbufferStorage, (GLenum target, GLenum internalformat, GLsizei width, GLsizei height)) \
+    X(void, FramebufferRenderbuffer, (GLenum target, GLenum attachment, GLenum renderbuffertarget, GLuint renderbuffer)) \
+    X(void, ReadPixels, (GLint x, GLint y, GLsizei width, GLsizei height, GLenum format, GLenum type, void* pixels)) \
     X(void, DrawArrays, (GLenum mode, GLint first, GLsizei count))                            \
     X(void, DrawElements, (GLenum mode, GLsizei count, GLenum type, const void* indices))
 

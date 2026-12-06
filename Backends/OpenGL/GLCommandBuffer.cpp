@@ -1,8 +1,13 @@
 #include "GLCommandBuffer.h"
 
+#include <glm/gtc/type_ptr.hpp>
+
 #include "GLBuffer.h"
+#include "GLFramebuffer.h"
 #include "GLLoader.h"
 #include "GLPipeline.h"
+#include "GLSampler.h"
+#include "GLTexture.h"
 #include "GamesEngine/Core/Log.h"
 
 namespace ge::rhi
@@ -12,21 +17,37 @@ namespace ge::rhi
         m_Pipeline = nullptr;
         m_VertexBuffer = nullptr;
         m_IndexBuffer = nullptr;
+        m_Target = nullptr;
         m_InRenderPass = false;
     }
 
     void GLCommandBuffer::End()
     {
-        m_InRenderPass = false;
+        if (m_InRenderPass)
+        {
+            EndRenderPass();
+        }
     }
 
     void GLCommandBuffer::BeginRenderPass(const RenderPassDesc& desc)
     {
-        const Viewport& viewport = desc.ViewportSize;
-        gl::Viewport(static_cast<gl::GLint>(viewport.X),
-                     static_cast<gl::GLint>(viewport.Y),
-                     static_cast<gl::GLsizei>(viewport.Width),
-                     static_cast<gl::GLsizei>(viewport.Height));
+        m_Target = dynamic_cast<GLFramebuffer*>(desc.Target);
+        gl::BindFramebuffer(gl::GL_FRAMEBUFFER, m_Target != nullptr ? m_Target->GetHandle() : 0);
+
+        Viewport viewport = desc.ViewportSize;
+        if ((viewport.Width == 0 || viewport.Height == 0) && m_Target != nullptr)
+        {
+            // 离屏目标：没给 viewport 就铺满整个渲染目标
+            viewport = {0, 0, m_Target->GetWidth(), m_Target->GetHeight()};
+        }
+
+        if (viewport.Width != 0 && viewport.Height != 0)
+        {
+            gl::Viewport(static_cast<gl::GLint>(viewport.X),
+                         static_cast<gl::GLint>(viewport.Y),
+                         static_cast<gl::GLsizei>(viewport.Width),
+                         static_cast<gl::GLsizei>(viewport.Height));
+        }
 
         gl::GLbitfield clearMask = 0;
         if (desc.ClearColorEnabled)
@@ -48,6 +69,11 @@ namespace ge::rhi
 
     void GLCommandBuffer::EndRenderPass()
     {
+        if (m_Target != nullptr)
+        {
+            gl::BindFramebuffer(gl::GL_FRAMEBUFFER, 0);
+            m_Target = nullptr;
+        }
         m_InRenderPass = false;
     }
 
@@ -62,7 +88,7 @@ namespace ge::rhi
 
         m_Pipeline->Apply();
 
-        // 如果顶点缓冲已经绑定过，重新写一遍属性（顺序无关）
+        // 如果顶点缓冲已经绑定过，重新写一遍属性（保证顺序无关）
         if (m_VertexBuffer != nullptr)
         {
             m_Pipeline->SetupVertexAttributes(*m_VertexBuffer);
@@ -106,6 +132,96 @@ namespace ge::rhi
         }
     }
 
+    void GLCommandBuffer::BindTexture(std::uint32_t slot, RHITexture* texture)
+    {
+        auto* glTexture = dynamic_cast<GLTexture*>(texture);
+        if (glTexture == nullptr)
+        {
+            GE_CORE_ERROR("GLCommandBuffer：传入的纹理不是 OpenGL 纹理");
+            return;
+        }
+
+        gl::ActiveTexture(static_cast<gl::GLenum>(gl::GL_TEXTURE0 + slot));
+        gl::BindTexture(gl::GL_TEXTURE_2D, glTexture->GetHandle());
+        gl::ActiveTexture(gl::GL_TEXTURE0);
+    }
+
+    void GLCommandBuffer::BindSampler(std::uint32_t slot, RHISampler* sampler)
+    {
+        auto* glSampler = dynamic_cast<GLSampler*>(sampler);
+        if (glSampler == nullptr)
+        {
+            GE_CORE_ERROR("GLCommandBuffer：传入的采样器不是 OpenGL 采样器");
+            return;
+        }
+        gl::BindSampler(slot, glSampler->GetHandle());
+    }
+
+    int GLCommandBuffer::ResolveUniformLocation(const char* name) const
+    {
+        if (m_Pipeline == nullptr)
+        {
+            GE_CORE_WARN("GLCommandBuffer：SetUniform 之前必须先 SetPipeline（uniform={0}）", name);
+            return -1;
+        }
+        return m_Pipeline->GetUniformLocation(name);
+    }
+
+    void GLCommandBuffer::SetUniform(const char* name, float value)
+    {
+        const int location = ResolveUniformLocation(name);
+        if (location >= 0)
+        {
+            gl::Uniform1f(location, value);
+        }
+    }
+
+    void GLCommandBuffer::SetUniform(const char* name, int value)
+    {
+        const int location = ResolveUniformLocation(name);
+        if (location >= 0)
+        {
+            gl::Uniform1i(location, value);
+        }
+    }
+
+    void GLCommandBuffer::SetUniform(const char* name, const glm::vec2& value)
+    {
+        const int location = ResolveUniformLocation(name);
+        if (location >= 0)
+        {
+            gl::Uniform2f(location, value.x, value.y);
+        }
+    }
+
+    void GLCommandBuffer::SetUniform(const char* name, const glm::vec3& value)
+    {
+        const int location = ResolveUniformLocation(name);
+        if (location >= 0)
+        {
+            gl::Uniform3f(location, value.x, value.y, value.z);
+        }
+    }
+
+    void GLCommandBuffer::SetUniform(const char* name, const glm::vec4& value)
+    {
+        const int location = ResolveUniformLocation(name);
+        if (location >= 0)
+        {
+            gl::Uniform4f(location, value.x, value.y, value.z, value.w);
+        }
+    }
+
+    void GLCommandBuffer::SetUniform(const char* name, const glm::mat4& value)
+    {
+        const int location = ResolveUniformLocation(name);
+        if (location >= 0)
+        {
+            // GLSL 是列主序，glm 也是列主序 -> transpose = GL_FALSE
+            gl::UniformMatrix4fv(location, 1, gl::GL_FALSE, glm::value_ptr(value));
+        }
+    }
+
     void GLCommandBuffer::Draw(std::uint32_t vertexCount, std::uint32_t firstVertex)
     {
         if (!m_InRenderPass || m_Pipeline == nullptr || m_VertexBuffer == nullptr || vertexCount == 0)
@@ -113,7 +229,6 @@ namespace ge::rhi
             return;
         }
 
-        gl::BindVertexArray(0); // 保证 VAO 是管线自己的（SetupVertexAttributes 已绑定）
         m_Pipeline->SetupVertexAttributes(*m_VertexBuffer);
         gl::DrawArrays(m_Pipeline->GetPrimitiveMode(),
                        static_cast<gl::GLint>(firstVertex),

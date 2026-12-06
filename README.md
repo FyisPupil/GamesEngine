@@ -2,24 +2,25 @@
 
 基于现代 C++ 的模块化游戏引擎：ECS + RHI（跨图形 API 抽象）+ OpenGL 后端，逐步扩展到 Vulkan。
 
-> 开发阶段：**阶段 05 完成**（RHI 抽象层 + OpenGL 后端，能画出三角形）
+> 开发阶段：**阶段 06 完成**（RHI 完整化：纹理 / 采样器 / 帧缓冲 / Uniform / 索引绘制）
 
 ## 当前能力
 
 | 模块 | 状态 | 说明 |
 |---|---|---|
 | Core | ✅ | Application / Layer / LayerStack / Event / Timer / Log(spdlog) / Assert / FileSystem / LinearAllocator / ThreadPool |
-| Platform | ✅ | GLFW 窗口抽象、输入、VSync、OpenGL 4.5 core 上下文、framebuffer 尺寸查询 |
+| Platform | ✅ | GLFW 窗口抽象、输入、VSync、OpenGL 4.5 core 上下文、DPI 感知、framebuffer 尺寸查询 |
 | Render/Camera | ✅ | PerspectiveCamera、CameraController（WASD + 鼠标视角） |
+| Render/Geometry | ✅ | 立方体几何生成（CCW 绕序，带单测保证） |
 | ECS | ✅ | 基于 EnTT 4.0 的 Registry / System，实体与组件生命周期管理 |
 | Scene | ✅ | Transform 层级、Movement/Transform/Camera 系统、SceneManager、JSON 序列化 |
-| RHI | ✅ | 后端无关的设备/缓冲/着色器/管线/命令缓冲接口 + 后端工厂注册 |
-| OpenGL Backend | ✅ | 手写 GL loader（54 个函数）、GLBuffer/GLShader/GLPipeline/GLCommandBuffer/GLDevice |
-| Renderer | ⬜ | 阶段 07 |
+| RHI | ✅ | 设备 / 缓冲 / 着色器 / 管线 / 命令缓冲 / 纹理 / 采样器 / 帧缓冲 / 像素回读 |
+| OpenGL Backend | ✅ | 手写 GL loader（70 个函数）+ 全套资源实现 |
+| Renderer | ⬜ | 阶段 07（下一步） |
 | Resources / Physics / Editor | ⬜ | 阶段 08 起 |
 
 实测数据（Debug，RTX 5080）：1000 实体创建 2.7 ms，场景更新 0.8 ms/帧，
-场景序列化往返 1006 实体（保存 80 ms / 加载 170 ms），三角形场景稳定 123 FPS。
+场景序列化往返 1006 实体（保存 80 ms / 加载 170 ms），立方体场景稳定 130+ FPS。
 
 ## 架构约束
 
@@ -68,7 +69,12 @@ cmake --build --preset engine-only-debug
 ctest --test-dir build -C Debug --output-on-failure
 ```
 
-当前 59 个用例（Core / Camera / ECS / Scene / 序列化），Debug 与 Release 均全绿。
+当前 69 个用例（Core / Camera / 几何 / ECS / Scene / 序列化 / **离屏渲染**），
+Debug 与 Release 均全绿。
+
+其中 `Tests/RHI/OpenGLOffscreenTests.cpp` 是真正的集成测试：创建隐藏窗口拿到
+GL 4.5 上下文，把内容渲染到离屏 framebuffer，再用 `ReadPixels` 读回像素断言——
+覆盖清屏、管线+顶点缓冲、纹理+采样器+索引绘制、深度遮挡顺序。
 
 ## 目录
 
@@ -102,8 +108,8 @@ shaders/                着色器源文件（旧 Demo 用）
 | 03 | Platform 层 + 手写 GL loader + 摄像机 | ✅ |
 | 04 | ECS + Scene + 序列化 | ✅ |
 | 05 | RHI 抽象层 + OpenGL 后端三角形 | ✅ |
-| 06 | OpenGL Backend（纹理/帧缓冲/完整资源） | ⬜ 下一步 |
-| 07 | Renderer（PBR / 阴影 / 后处理） | ⬜ |
+| 06 | RHI 完整化（纹理/采样器/帧缓冲/Uniform）+ 立方体 | ✅ |
+| 07 | Renderer（场景渲染 / PBR / 阴影 / 后处理） | ⬜ 下一步 |
 | 08 | 资源管理 | ⬜ |
 | 09 | 物理与动画 | ⬜ |
 | 10 | 编辑器（ImGui） | ⬜ |

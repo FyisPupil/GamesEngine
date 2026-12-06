@@ -3,13 +3,18 @@
 // RHICommandBuffer：渲染命令记录器
 //
 // OpenGL 后端上是「立即执行」的薄封装；Vulkan 后端上会变成真正的
-// VkCommandBuffer 录制。因此这里的调用顺序按「录制」语义设计：
-//   Begin → BeginRenderPass → SetPipeline → Bind* → Draw* → EndRenderPass → End
+// VkCommandBuffer 录制。调用顺序（录制语义）：
+//   Begin → BeginRenderPass → SetPipeline → Bind*/SetUniform → Draw* → EndRenderPass → End
+// 注意：SetUniform 依赖已绑定的管线（着色器程序），因此必须在 SetPipeline 之后调用。
 // =============================================================================
 #include <cstdint>
 
+#include <glm/glm.hpp>
+
 #include "GamesEngine/RHI/RHIBuffer.h"
 #include "GamesEngine/RHI/RHIPipeline.h"
+#include "GamesEngine/RHI/RHISampler.h"
+#include "GamesEngine/RHI/RHITexture.h"
 #include "GamesEngine/RHI/Types.h"
 
 namespace ge::rhi
@@ -28,6 +33,18 @@ namespace ge::rhi
         virtual void SetPipeline(RHIPipeline* pipeline) = 0;
         virtual void BindVertexBuffer(RHIBuffer* buffer, std::uint32_t offset = 0) = 0;
         virtual void BindIndexBuffer(RHIBuffer* buffer, IndexFormat format = IndexFormat::UInt32) = 0;
+
+        // 纹理与采样器按槽位绑定（对应 GL 的 texture unit / Vulkan 的 binding）
+        virtual void BindTexture(std::uint32_t slot, RHITexture* texture) = 0;
+        virtual void BindSampler(std::uint32_t slot, RHISampler* sampler) = 0;
+
+        // 按名字设置 uniform（阶段 07 之后会换成 uniform buffer + 描述符集）
+        virtual void SetUniform(const char* name, float value) = 0;
+        virtual void SetUniform(const char* name, int value) = 0;
+        virtual void SetUniform(const char* name, const glm::vec2& value) = 0;
+        virtual void SetUniform(const char* name, const glm::vec3& value) = 0;
+        virtual void SetUniform(const char* name, const glm::vec4& value) = 0;
+        virtual void SetUniform(const char* name, const glm::mat4& value) = 0;
 
         virtual void Draw(std::uint32_t vertexCount, std::uint32_t firstVertex = 0) = 0;
         virtual void DrawIndexed(std::uint32_t indexCount, std::uint32_t firstIndex = 0) = 0;

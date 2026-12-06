@@ -19,6 +19,8 @@ namespace ge
 
 namespace ge::rhi
 {
+    class RHIFramebuffer;
+
     enum class GraphicsAPI : std::uint8_t
     {
         None = 0,
@@ -67,6 +69,26 @@ namespace ge::rhi
         UInt32
     };
 
+    enum class TextureFormat : std::uint8_t
+    {
+        RGBA8 = 0,
+        RGBA8_SRGB,
+        Depth24
+    };
+
+    enum class FilterMode : std::uint8_t
+    {
+        Nearest = 0,
+        Linear
+    };
+
+    enum class WrapMode : std::uint8_t
+    {
+        Repeat = 0,
+        ClampToEdge,
+        MirroredRepeat
+    };
+
     struct Viewport
     {
         std::uint32_t X = 0;
@@ -106,6 +128,34 @@ namespace ge::rhi
         std::string DebugName;
     };
 
+    struct TextureDesc
+    {
+        std::uint32_t Width = 0;
+        std::uint32_t Height = 0;
+        TextureFormat Format = TextureFormat::RGBA8;
+        bool GenerateMipmaps = false;
+        const char* DebugName = nullptr;
+    };
+
+    struct SamplerDesc
+    {
+        FilterMode MinFilter = FilterMode::Linear;
+        FilterMode MagFilter = FilterMode::Linear;
+        WrapMode WrapU = WrapMode::Repeat;
+        WrapMode WrapV = WrapMode::Repeat;
+        bool UseMipmaps = false; // true 时 MinFilter 走 mipmap 链
+    };
+
+    struct FramebufferDesc
+    {
+        std::uint32_t Width = 0;
+        std::uint32_t Height = 0;
+        bool HasColor = true;
+        bool HasDepth = true;
+        TextureFormat ColorFormat = TextureFormat::RGBA8;
+        const char* DebugName = nullptr;
+    };
+
     struct PipelineDesc
     {
         std::shared_ptr<class RHIShader> Shader;
@@ -119,6 +169,9 @@ namespace ge::rhi
 
     struct RenderPassDesc
     {
+        // nullptr = 渲染到窗口默认帧缓冲；非空则渲染到离屏目标
+        RHIFramebuffer* Target = nullptr;
+
         glm::vec4 ClearColor{0.07f, 0.08f, 0.10f, 1.0f};
         float ClearDepth = 1.0f;
         bool ClearColorEnabled = true;

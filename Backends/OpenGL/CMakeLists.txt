@@ -12,6 +12,9 @@ add_library(OpenGLBackend STATIC
     GLShader.cpp
     GLPipeline.cpp
     GLCommandBuffer.cpp
+    GLTexture.cpp
+    GLSampler.cpp
+    GLFramebuffer.cpp
     GLDevice.cpp
     OpenGLBackend.cpp
 )

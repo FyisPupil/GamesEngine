@@ -6,6 +6,10 @@
 #define GLFW_INCLUDE_NONE
 #include <GLFW/glfw3.h>
 
+#if defined(_WIN32)
+#include <windows.h>
+#endif
+
 #include "GamesEngine/Core/Log.h"
 
 namespace ge
@@ -14,10 +18,42 @@ namespace ge
     {
         int s_GlfwRefCount = 0;
 
+        // 让窗口按物理像素创建，避免 Windows 把整个窗口按 DPI 缩放导致画面发虚。
+        // 必须在 glfwInit() 之前调用；失败（已被 manifest 设定）时静默忽略。
+        void EnableHighDpiAwareness()
+        {
+#if defined(_WIN32)
+            static bool s_Applied = false;
+            if (s_Applied)
+            {
+                return;
+            }
+            s_Applied = true;
+
+            using SetDpiAwarenessContextFn = BOOL(WINAPI*)(DPI_AWARENESS_CONTEXT);
+
+            const HMODULE user32 = ::GetModuleHandleW(L"user32.dll");
+            if (user32 != nullptr)
+            {
+                const auto setContext = reinterpret_cast<SetDpiAwarenessContextFn>(
+                    ::GetProcAddress(user32, "SetProcessDpiAwarenessContext"));
+                // DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 == (HANDLE)-4
+                if (setContext != nullptr &&
+                    setContext(reinterpret_cast<DPI_AWARENESS_CONTEXT>(static_cast<INT_PTR>(-4))) != FALSE)
+                {
+                    return;
+                }
+            }
+
+            ::SetProcessDPIAware(); // Win7 及以上都有的兜底
+#endif
+        }
+
         void EnsureGlfwInitialized()
         {
             if (s_GlfwRefCount++ == 0)
             {
+                EnableHighDpiAwareness();
                 glfwSetErrorCallback(&GLFWWindow::OnGlfwError); // 先设回调，初始化失败也能看到原因
                 if (!glfwInit())
                 {
@@ -72,7 +108,7 @@ namespace ge
 
         EnsureGlfwInitialized();
 
-        glfwWindowHint(GLFW_VISIBLE, GLFW_TRUE);
+        glfwWindowHint(GLFW_VISIBLE, props.Visible ? GLFW_TRUE : GLFW_FALSE);
         glfwWindowHint(GLFW_RESIZABLE, GLFW_TRUE);
 
         if (props.CreateGraphicsContext)
@@ -141,6 +177,9 @@ namespace ge
         {
             GE_CORE_INFO("创建无图形上下文窗口（GLFW_NO_API）");
         }
+
+        GE_CORE_INFO("窗口尺寸：逻辑 {0}x{1} / 帧缓冲 {2}x{3}（高 DPI 下两者可能不同）",
+                     GetWidth(), GetHeight(), GetFramebufferWidth(), GetFramebufferHeight());
     }
 
     void GLFWWindow::SetCallbacks()

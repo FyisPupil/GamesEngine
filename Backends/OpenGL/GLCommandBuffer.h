@@ -6,11 +6,14 @@
 // =============================================================================
 #include <cstdint>
 
+#include <glm/glm.hpp>
+
 #include "GamesEngine/RHI/RHICommandBuffer.h"
 
 namespace ge::rhi
 {
     class GLBuffer;
+    class GLFramebuffer;
     class GLPipeline;
 
     class GLCommandBuffer final : public RHICommandBuffer
@@ -29,13 +32,26 @@ namespace ge::rhi
         void BindVertexBuffer(RHIBuffer* buffer, std::uint32_t offset = 0) override;
         void BindIndexBuffer(RHIBuffer* buffer, IndexFormat format = IndexFormat::UInt32) override;
 
+        void BindTexture(std::uint32_t slot, RHITexture* texture) override;
+        void BindSampler(std::uint32_t slot, RHISampler* sampler) override;
+
+        void SetUniform(const char* name, float value) override;
+        void SetUniform(const char* name, int value) override;
+        void SetUniform(const char* name, const glm::vec2& value) override;
+        void SetUniform(const char* name, const glm::vec3& value) override;
+        void SetUniform(const char* name, const glm::vec4& value) override;
+        void SetUniform(const char* name, const glm::mat4& value) override;
+
         void Draw(std::uint32_t vertexCount, std::uint32_t firstVertex = 0) override;
         void DrawIndexed(std::uint32_t indexCount, std::uint32_t firstIndex = 0) override;
 
     private:
+        int ResolveUniformLocation(const char* name) const;
+
         GLPipeline* m_Pipeline = nullptr;
         GLBuffer* m_VertexBuffer = nullptr;
         GLBuffer* m_IndexBuffer = nullptr;
+        GLFramebuffer* m_Target = nullptr;
         unsigned int m_IndexType = 0;
         bool m_InRenderPass = false;
     };

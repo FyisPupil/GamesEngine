@@ -4,6 +4,7 @@
 // 负责在已有 GL 上下文的线程上加载函数、查询驱动信息、充当资源工厂。
 // =============================================================================
 #include <string>
+#include <vector>
 
 #include "GamesEngine/RHI/RHIDevice.h"
 
@@ -26,6 +27,15 @@ namespace ge::rhi
         std::unique_ptr<RHIShader> CreateShader(const ShaderDesc& desc) override;
         std::unique_ptr<RHIPipeline> CreatePipeline(const PipelineDesc& desc) override;
         std::unique_ptr<RHICommandBuffer> CreateCommandBuffer() override;
+
+        std::unique_ptr<RHITexture> CreateTexture(const TextureDesc& desc, const void* initialData = nullptr) override;
+        std::unique_ptr<RHISampler> CreateSampler(const SamplerDesc& desc) override;
+        std::unique_ptr<RHIFramebuffer> CreateFramebuffer(const FramebufferDesc& desc) override;
+
+        bool ReadPixels(RHIFramebuffer* framebuffer,
+                        std::uint32_t width,
+                        std::uint32_t height,
+                        std::vector<std::uint8_t>& out) override;
 
         void WaitIdle() override;
         void BeginFrame() override;

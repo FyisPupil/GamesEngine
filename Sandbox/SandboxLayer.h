@@ -1,9 +1,10 @@
 #pragma once
 // =============================================================================
-// SandboxLayer：阶段 04~05 验收
+// SandboxLayer：阶段 04~06 验收
 //   - Scene：1000 个实体 + 父子层级 + 序列化往返（阶段 04）
-//   - RHI：通过抽象接口创建 buffer/shader/pipeline，画出第一个三角形（阶段 05）
-//   注意：Sandbox 全程只用 rhi:: 接口，不出现任何 gl* 调用。
+//   - RHI：通过抽象接口创建 buffer/texture/sampler/pipeline（阶段 05、06）
+//   - 渲染：旋转的带纹理立方体，使用场景摄像机的 MVP 矩阵
+//   Sandbox 全程只用 rhi:: 接口，不出现任何 gl* 调用。
 // =============================================================================
 #include <memory>
 
@@ -31,8 +32,9 @@ namespace sandbox
         void OnSerializationSmokeTest();
 
         bool InitializeRendering();
-        void CreateTriangleResources();
-        void RenderFrame();
+        void CreateCubeResources();
+        void CreateCheckerTexture();
+        void RenderFrame(float deltaTime);
 
         void UpdateCameraFromController();
         void UpdateWindowTitle();
@@ -48,9 +50,15 @@ namespace sandbox
         // ---- RHI ----
         std::unique_ptr<ge::rhi::RHIDevice> m_Device;
         std::unique_ptr<ge::rhi::RHIBuffer> m_VertexBuffer;
+        std::unique_ptr<ge::rhi::RHIBuffer> m_IndexBuffer;
+        std::unique_ptr<ge::rhi::RHITexture> m_Texture;
+        std::unique_ptr<ge::rhi::RHISampler> m_Sampler;
         std::shared_ptr<ge::rhi::RHIShader> m_Shader;
         std::unique_ptr<ge::rhi::RHIPipeline> m_Pipeline;
         std::unique_ptr<ge::rhi::RHICommandBuffer> m_CommandBuffer;
+
+        float m_CubeAngleDegrees = 0.0f;
+        std::uint32_t m_IndexCount = 0;
 
         // ---- 统计 ----
         float m_StatsAccumulator = 0.0f;

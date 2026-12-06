@@ -23,9 +23,33 @@ namespace ge::rhi
             return;
         }
 
+        m_Program = shader->GetProgram();
         m_Valid = true;
         GE_CORE_TRACE("GLPipeline 创建：program={0} vao={1} 属性数={2}",
                       shader->GetProgram(), m_VAO, m_Desc.Layout.Attributes.size());
+    }
+
+    int GLPipeline::GetUniformLocation(const char* name) const
+    {
+        if (name == nullptr || m_Program == 0)
+        {
+            return -1;
+        }
+
+        const auto cached = m_UniformCache.find(name);
+        if (cached != m_UniformCache.end())
+        {
+            return cached->second;
+        }
+
+        const int location = static_cast<int>(gl::GetUniformLocation(m_Program, name));
+        m_UniformCache.emplace(name, location);
+
+        if (location < 0)
+        {
+            GE_CORE_WARN("着色器里的 uniform 不存在（可能是编译器优化掉了）：{0}", name);
+        }
+        return location;
     }
 
     GLPipeline::~GLPipeline()

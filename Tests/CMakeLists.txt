@@ -13,13 +13,16 @@ add_executable(EngineTests
     Core/MemoryTests.cpp
     Core/ThreadPoolTests.cpp
     Render/CameraTests.cpp
+    Render/CubeGeometryTests.cpp
     ECS/ECSTests.cpp
     Scene/SceneTests.cpp
     Scene/SceneSerializerTests.cpp
+    RHI/OpenGLOffscreenTests.cpp
 )
 
 target_link_libraries(EngineTests PRIVATE
     GamesEngine::Engine
+    OpenGLBackend::OpenGLBackend
     GTest::gtest
     GTest::gtest_main
 )
