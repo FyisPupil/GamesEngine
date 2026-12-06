@@ -42,11 +42,16 @@ namespace ge::rhi
         void SetUniform(const char* name, const glm::vec4& value) override;
         void SetUniform(const char* name, const glm::mat4& value) override;
 
+        void SetUniformArray(const char* name, const float* values, std::uint32_t count) override;
+        void SetUniformArray(const char* name, const int* values, std::uint32_t count) override;
+        void SetUniformArray(const char* name, const glm::vec3* values, std::uint32_t count) override;
+
         void Draw(std::uint32_t vertexCount, std::uint32_t firstVertex = 0) override;
         void DrawIndexed(std::uint32_t indexCount, std::uint32_t firstIndex = 0) override;
 
     private:
         int ResolveUniformLocation(const char* name) const;
+        int ResolveUniformArrayLocation(const char* name) const;
 
         GLPipeline* m_Pipeline = nullptr;
         GLBuffer* m_VertexBuffer = nullptr;

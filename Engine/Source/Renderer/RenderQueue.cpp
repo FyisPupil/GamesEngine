@@ -4,15 +4,18 @@
 
 namespace ge
 {
-    void RenderQueue::SortOpaqueFrontToBack()
+    void RenderQueue::SortOpaqueByMaterial()
     {
         std::sort(m_Items.begin(), m_Items.end(), [](const RenderItem& lhs, const RenderItem& rhs) {
-            if (lhs.DistanceToCamera != rhs.DistanceToCamera)
+            if (lhs.MaterialKey != rhs.MaterialKey)
             {
-                return lhs.DistanceToCamera < rhs.DistanceToCamera;
+                return lhs.MaterialKey < rhs.MaterialKey; // 同材质的实体聚在一起
             }
-            // 距离相同的时候按网格句柄排序，保证结果稳定、便于对比帧间差异
-            return lhs.Mesh < rhs.Mesh;
+            if (lhs.Mesh != rhs.Mesh)
+            {
+                return lhs.Mesh < rhs.Mesh;               // 同网格聚在一起（实例化的前提）
+            }
+            return lhs.DistanceToCamera < rhs.DistanceToCamera; // 同材质同网格内由近到远
         });
     }
 }

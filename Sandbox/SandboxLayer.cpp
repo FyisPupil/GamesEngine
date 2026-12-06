@@ -14,6 +14,7 @@
 #include "GamesEngine/Render/Geometry/CubeGeometry.h"
 #include "GamesEngine/Renderer/Renderer.h"
 #include "GamesEngine/Scene/Components/CameraComponent.h"
+#include "GamesEngine/Scene/Components/LightComponent.h"
 #include "GamesEngine/Scene/Components/MaterialComponent.h"
 #include "GamesEngine/Scene/Components/MeshComponent.h"
 #include "GamesEngine/Scene/Components/TransformComponent.h"
@@ -29,12 +30,12 @@ namespace sandbox
         constexpr float kCubeSpacing = 1.35f;
         constexpr const char* kCubeMeshName = "primitive://cube";
 
-        glm::vec3 LatticeColors(std::uint32_t index)
-        {
-            // 按格点做一点颜色变化，便于观察每个立方体的独立性
-            const float hue = static_cast<float>(index % 17u) / 17.0f;
-            return glm::vec3(0.45f + 0.45f * hue, 0.55f, 0.95f - 0.45f * hue);
-        }
+        // 只用少量颜色 + 粗糙度分档，让 1000 个实体落在少量材质桶里（材质分桶才有意义）
+        const glm::vec3 kPalette[6] = {
+            {0.86f, 0.42f, 0.36f}, {0.42f, 0.70f, 0.86f}, {0.55f, 0.82f, 0.48f},
+            {0.90f, 0.76f, 0.40f}, {0.72f, 0.52f, 0.86f}, {0.85f, 0.85f, 0.88f},
+        };
+        const float kRoughnessBands[3] = {0.22f, 0.5f, 0.85f};
     }
 
     SandboxLayer::SandboxLayer() : Layer("SandboxLayer") {}
@@ -58,6 +59,7 @@ namespace sandbox
         m_Scene.GetRegistry().AddComponent<ge::CameraComponent>(m_CameraEntity, 55.0f, 0.1f, 500.0f);
 
         BuildCubeLattice(kDemoEntityCount);
+        AddLights();
 
         // ---- 层级验证：Root 带 4 个孩子（子节点也带网格） ----
         const ge::Entity root = m_Scene.CreateEntity("Root");
@@ -129,7 +131,7 @@ namespace sandbox
             return false;
         }
 
-        m_Renderer->SetDirectionalLight(glm::vec3(0.45f, 0.8f, 0.55f), glm::vec3(1.0f, 0.97f, 0.92f), 0.18f);
+        m_Renderer->SetAmbient(0.22f);
         m_Renderer->SetClearColor({0.07f, 0.08f, 0.10f, 1.0f});
 
         GE_INFO("渲染就绪：{0} / {1}", m_Device->GetBackendName(), m_Device->GetAdapterName());
@@ -164,13 +166,66 @@ namespace sandbox
             mesh.SourcePath = kCubeMeshName;
 
             auto& material = registry.AddComponent<ge::MaterialComponent>(entity);
-            material.Albedo = glm::vec4(LatticeColors(i), 1.0f);
-            material.Roughness = 0.45f;
+            material.Albedo = glm::vec4(kPalette[i % 6u], 1.0f);
+            material.Roughness = kRoughnessBands[i % 3u];
+            material.Metallic = (i % 9u == 0u) ? 0.9f : 0.05f;
+            material.AmbientOcclusion = 1.0f;
         }
 
         const auto end = std::chrono::high_resolution_clock::now();
         GE_INFO("创建 {0} 个立方体实体（{1}x{1}x{1} 格点）耗时 {2:.2f} ms", entityCount, columns,
                 std::chrono::duration<double, std::milli>(end - start).count());
+    }
+
+    void SandboxLayer::AddLights()
+    {
+        auto& registry = m_Scene.GetRegistry();
+
+        // ---- 太阳：方向光，从右上前方照下来 ----
+        const ge::Entity sun = m_Scene.CreateEntity("Sun");
+        auto& sunTransform = registry.AddComponent<ge::TransformComponent>(sun);
+        sunTransform.Rotation = {-50.0f, 35.0f, 0.0f};
+        sunTransform.Dirty = true;
+
+        auto& sunLight = registry.AddComponent<ge::LightComponent>(sun);
+        sunLight.Type = ge::LightType::Directional;
+        sunLight.Color = {1.0f, 0.96f, 0.88f};
+        sunLight.Intensity = 3.4f;
+
+        // ---- 三个彩色点光：红 / 绿 / 蓝，环绕格点 ----
+        const glm::vec3 pointColors[3] = {{1.0f, 0.28f, 0.22f}, {0.25f, 1.0f, 0.38f}, {0.28f, 0.45f, 1.0f}};
+        for (int i = 0; i < 3; ++i)
+        {
+            const ge::Entity lightEntity = m_Scene.CreateEntity("Point Light " + std::to_string(i));
+
+            auto& transform = registry.AddComponent<ge::TransformComponent>(lightEntity);
+            const float angle = static_cast<float>(i) * 2.0944f; // 120°
+            transform.Position = {std::cos(angle) * 7.0f, 4.5f, std::sin(angle) * 7.0f};
+            transform.Dirty = true;
+
+            auto& light = registry.AddComponent<ge::LightComponent>(lightEntity);
+            light.Type = ge::LightType::Point;
+            light.Color = pointColors[i];
+            light.Intensity = 28.0f;
+            light.Range = 18.0f;
+        }
+
+        // ---- 顶部聚光：模拟舞台灯，朝下照 ----
+        const ge::Entity spotEntity = m_Scene.CreateEntity("Spot Light");
+        auto& spotTransform = registry.AddComponent<ge::TransformComponent>(spotEntity);
+        spotTransform.Position = {0.0f, 16.0f, 0.0f};
+        spotTransform.Rotation = {-90.0f, 0.0f, 0.0f}; // 光线沿 -Y
+        spotTransform.Dirty = true;
+
+        auto& spotLight = registry.AddComponent<ge::LightComponent>(spotEntity);
+        spotLight.Type = ge::LightType::Spot;
+        spotLight.Color = {1.0f, 0.98f, 0.92f};
+        spotLight.Intensity = 70.0f;
+        spotLight.Range = 45.0f;
+        spotLight.InnerConeDegrees = 16.0f;
+        spotLight.OuterConeDegrees = 30.0f;
+
+        GE_INFO("光源：1 个方向光 + 3 个点光 + 1 个聚光");
     }
 
     void SandboxLayer::OnSerializationSmokeTest()
@@ -273,8 +328,9 @@ namespace sandbox
             const auto& stats = m_Renderer ? m_Renderer->GetStats() : ge::RendererStats{};
             const glm::vec3 cameraPosition = m_CameraController.GetPosition();
 
-            GE_INFO("FPS {0:.1f} | 实体 {1} | 可见 {2} | Draw {3} | 场景 {4:.2f}ms 收集 {5:.2f}ms 排序 {6:.3f}ms 提交 {7:.2f}ms | 摄像机 ({8:.1f}, {9:.1f}, {10:.1f}) yaw {11:.1f} pitch {12:.1f}",
+            GE_INFO("FPS {0:.1f} | 实体 {1} | 可见 {2} | Draw {3} | 材质切换 {4} 网格切换 {5} 光源 {6} | 场景 {7:.2f}ms 收集 {8:.2f}ms 排序 {9:.3f}ms 提交 {10:.2f}ms | 摄像机 ({11:.1f}, {12:.1f}, {13:.1f}) yaw {14:.1f} pitch {15:.1f}",
                     fps, m_Scene.GetRegistry().GetEntityCount(), stats.VisibleMeshes, stats.DrawCalls,
+                    stats.MaterialSwitches, stats.MeshSwitches, stats.LightsUsed,
                     m_LastSceneUpdateMs, stats.CollectTimeMs, stats.SortTimeMs, stats.SubmitTimeMs,
                     cameraPosition.x, cameraPosition.y, cameraPosition.z,
                     m_CameraController.GetYaw(), m_CameraController.GetPitch());

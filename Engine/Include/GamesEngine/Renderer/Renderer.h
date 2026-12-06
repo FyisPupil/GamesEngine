@@ -19,6 +19,7 @@
 #include "GamesEngine/RHI/RHIDevice.h"
 #include "GamesEngine/Render/Geometry/CubeGeometry.h"
 #include "GamesEngine/Renderer/RenderQueue.h"
+#include "GamesEngine/Scene/Components/MaterialComponent.h"
 
 namespace ge
 {
@@ -34,6 +35,10 @@ namespace ge
         std::uint32_t VisibleMeshes = 0;   // 进入渲染队列的数量
         std::uint32_t DrawCalls = 0;
         std::uint32_t Skipped = 0;         // 不可见 / 网格缺失
+        std::uint32_t LightsUsed = 0;
+        std::uint32_t LightsDropped = 0;   // 超出容量被丢弃的光源
+        std::uint32_t MaterialSwitches = 0; // 材质 uniform 重新上传次数
+        std::uint32_t MeshSwitches = 0;     // 顶点/索引缓冲重新绑定次数
         double CollectTimeMs = 0.0;
         double SortTimeMs = 0.0;
         double SubmitTimeMs = 0.0;         // RHI 命令提交（GL 下即绘制耗时）
@@ -62,7 +67,9 @@ namespace ge
         void SetTarget(rhi::RHIFramebuffer* target) { m_Target = target; }
         void SetViewportSize(std::uint32_t width, std::uint32_t height);
         void SetClearColor(const glm::vec4& color) { m_ClearColor = color; }
-        void SetDirectionalLight(const glm::vec3& directionToLight, const glm::vec3& color, float ambient);
+        // 环境光强度（光源本身来自场景里的 LightComponent）
+        void SetAmbient(float ambient) { m_Ambient = ambient; }
+        float GetAmbient() const { return m_Ambient; }
 
         // ---- 每帧 ----
         void Render(Scene& scene);
@@ -99,13 +106,15 @@ namespace ge
         RenderQueue m_Queue;
         RendererStats m_Stats;
 
+        MaterialComponent m_DefaultMaterial;
+        std::uint64_t m_DefaultMaterialKey = 0;
+        bool m_WarnedLightOverflow = false;
+
         rhi::RHIFramebuffer* m_Target = nullptr;
         std::uint32_t m_ViewportWidth = 0;
         std::uint32_t m_ViewportHeight = 0;
         glm::vec4 m_ClearColor{0.07f, 0.08f, 0.10f, 1.0f};
 
-        glm::vec3 m_LightDirection{0.45f, 0.8f, 0.55f};
-        glm::vec3 m_LightColor{1.0f, 0.97f, 0.92f};
         float m_Ambient = 0.18f;
 
         bool m_Valid = false;

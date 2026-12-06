@@ -18,6 +18,7 @@ namespace ge
     struct RenderItem
     {
         std::uint64_t Mesh = 0;                  // Renderer 内部的网格句柄
+        std::uint64_t MaterialKey = 0;           // 材质参数哈希，用于分桶
         const MaterialComponent* Material = nullptr; // 允许为空，表示用默认材质
         glm::mat4 Model{1.0f};                   // 已含父子层级的最终模型矩阵
         float DistanceToCamera = 0.0f;           // 用于排序
@@ -31,8 +32,9 @@ namespace ge
 
         void Submit(const RenderItem& item) { m_Items.push_back(item); }
 
-        // 不透明物体：由近到远
-        void SortOpaqueFrontToBack();
+        // 分桶排序：材质键 → 网格 → 距离（同材质同网格的实体相邻，
+        // 既减少状态切换，也是以后实例化合批的前提）
+        void SortOpaqueByMaterial();
 
         const std::vector<RenderItem>& GetItems() const { return m_Items; }
         std::size_t GetCount() const { return m_Items.size(); }

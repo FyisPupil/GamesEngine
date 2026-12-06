@@ -31,6 +31,8 @@ set(ENGINE_SOURCES
     Source/Render/Geometry/CubeGeometry.cpp
     Source/Renderer/RenderQueue.cpp
     Source/Renderer/Renderer.cpp
+    Source/Renderer/LightData.cpp
+    Source/Renderer/MaterialKey.cpp
     Source/Scene/Scene.cpp
     Source/Scene/SceneManager.cpp
     Source/Scene/SceneSerializer.cpp

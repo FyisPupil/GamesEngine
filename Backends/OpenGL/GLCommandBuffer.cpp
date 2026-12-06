@@ -222,6 +222,52 @@ namespace ge::rhi
         }
     }
 
+    int GLCommandBuffer::ResolveUniformArrayLocation(const char* name) const
+    {
+        if (m_Pipeline == nullptr)
+        {
+            GE_CORE_WARN("GLCommandBuffer：SetUniformArray 之前必须先 SetPipeline（uniform={0}）", name);
+            return -1;
+        }
+
+        int location = m_Pipeline->GetUniformLocation(name);
+        if (location >= 0)
+        {
+            return location;
+        }
+
+        // 部分驱动只认 "name[0]" 形式
+        const std::string indexed = std::string(name) + "[0]";
+        return m_Pipeline->GetUniformLocation(indexed.c_str());
+    }
+
+    void GLCommandBuffer::SetUniformArray(const char* name, const float* values, std::uint32_t count)
+    {
+        const int location = ResolveUniformArrayLocation(name);
+        if (location >= 0 && values != nullptr && count > 0)
+        {
+            gl::Uniform1fv(location, static_cast<gl::GLsizei>(count), values);
+        }
+    }
+
+    void GLCommandBuffer::SetUniformArray(const char* name, const int* values, std::uint32_t count)
+    {
+        const int location = ResolveUniformArrayLocation(name);
+        if (location >= 0 && values != nullptr && count > 0)
+        {
+            gl::Uniform1iv(location, static_cast<gl::GLsizei>(count), values);
+        }
+    }
+
+    void GLCommandBuffer::SetUniformArray(const char* name, const glm::vec3* values, std::uint32_t count)
+    {
+        const int location = ResolveUniformArrayLocation(name);
+        if (location >= 0 && values != nullptr && count > 0)
+        {
+            gl::Uniform3fv(location, static_cast<gl::GLsizei>(count), glm::value_ptr(values[0]));
+        }
+    }
+
     void GLCommandBuffer::Draw(std::uint32_t vertexCount, std::uint32_t firstVertex)
     {
         if (!m_InRenderPass || m_Pipeline == nullptr || m_VertexBuffer == nullptr || vertexCount == 0)

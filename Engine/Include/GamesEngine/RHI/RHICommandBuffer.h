@@ -46,6 +46,12 @@ namespace ge::rhi
         virtual void SetUniform(const char* name, const glm::vec4& value) = 0;
         virtual void SetUniform(const char* name, const glm::mat4& value) = 0;
 
+        // 数组 uniform：name 传数组名（如 "uLightPositions"），一次上传 count 个元素。
+        // 阶段 07 用它打包多光源；之后换成 uniform buffer 时这三个接口会退役。
+        virtual void SetUniformArray(const char* name, const float* values, std::uint32_t count) = 0;
+        virtual void SetUniformArray(const char* name, const int* values, std::uint32_t count) = 0;
+        virtual void SetUniformArray(const char* name, const glm::vec3* values, std::uint32_t count) = 0;
+
         virtual void Draw(std::uint32_t vertexCount, std::uint32_t firstVertex = 0) = 0;
         virtual void DrawIndexed(std::uint32_t indexCount, std::uint32_t firstIndex = 0) = 0;
     };

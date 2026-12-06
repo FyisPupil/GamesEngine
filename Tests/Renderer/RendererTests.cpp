@@ -19,6 +19,7 @@
 #include "GamesEngine/Renderer/RenderQueue.h"
 #include "GamesEngine/Renderer/Renderer.h"
 #include "GamesEngine/Scene/Components/CameraComponent.h"
+#include "GamesEngine/Scene/Components/LightComponent.h"
 #include "GamesEngine/Scene/Components/MaterialComponent.h"
 #include "GamesEngine/Scene/Components/MeshComponent.h"
 #include "GamesEngine/Scene/Components/TransformComponent.h"
@@ -66,6 +67,19 @@ namespace
                               -glm::degrees(std::atan2(forward.z, forward.x)) - 90.0f, 0.0f};
 
         scene.GetRegistry().AddComponent<ge::CameraComponent>(camera, 60.0f, 0.1f, 100.0f);
+    }
+
+    void AddSunLight(ge::Scene& scene, float intensity = 3.0f)
+    {
+        const ge::Entity sun = scene.CreateEntity("Sun");
+        auto& transform = scene.GetRegistry().AddComponent<ge::TransformComponent>(sun);
+        transform.Rotation = {0.0f, 0.0f, 0.0f}; // 未旋转：光线沿 -Z 传播，正面朝 +Z 的物体被照到
+        transform.Dirty = true;
+
+        auto& light = scene.GetRegistry().AddComponent<ge::LightComponent>(sun);
+        light.Type = ge::LightType::Directional;
+        light.Color = {1.0f, 1.0f, 1.0f};
+        light.Intensity = intensity;
     }
 
     ge::Entity AddQuadEntity(ge::Scene& scene, const char* meshName = kQuadMeshName, const glm::vec4& albedo = {1.0f, 0.0f, 0.0f, 1.0f})
@@ -176,31 +190,60 @@ namespace
 // -----------------------------------------------------------------------------
 // 纯 CPU：渲染队列排序
 // -----------------------------------------------------------------------------
-TEST(RenderQueueTests, SortsOpaqueItemsFrontToBack)
+TEST(RenderQueueTests, SortsByMaterialThenDistance)
 {
     ge::RenderQueue queue;
 
-    ge::RenderItem far;
-    far.Mesh = 3;
-    far.DistanceToCamera = 9.0f;
+    auto makeItem = [](std::uint64_t materialKey, std::uint64_t mesh, float distance) {
+        ge::RenderItem item;
+        item.MaterialKey = materialKey;
+        item.Mesh = mesh;
+        item.DistanceToCamera = distance;
+        return item;
+    };
 
-    ge::RenderItem nearItem;
-    nearItem.Mesh = 1;
-    nearItem.DistanceToCamera = 1.0f;
+    // 交错提交两种材质，各自距离乱序
+    queue.Submit(makeItem(2, 10, 1.0f));
+    queue.Submit(makeItem(1, 10, 9.0f));
+    queue.Submit(makeItem(1, 10, 3.0f));
+    queue.Submit(makeItem(2, 10, 5.0f));
 
-    ge::RenderItem middle;
-    middle.Mesh = 2;
-    middle.DistanceToCamera = 4.0f;
+    queue.SortOpaqueByMaterial();
 
-    queue.Submit(far);
-    queue.Submit(nearItem);
-    queue.Submit(middle);
-    queue.SortOpaqueFrontToBack();
+    ASSERT_EQ(queue.GetCount(), 4u);
+    const auto& items = queue.GetItems();
 
-    ASSERT_EQ(queue.GetCount(), 3u);
-    EXPECT_EQ(queue.GetItems()[0].Mesh, 1u);
-    EXPECT_EQ(queue.GetItems()[1].Mesh, 2u);
-    EXPECT_EQ(queue.GetItems()[2].Mesh, 3u);
+    // 先按材质键分组，组内按距离由近到远
+    EXPECT_EQ(items[0].MaterialKey, 1u);
+    EXPECT_FLOAT_EQ(items[0].DistanceToCamera, 3.0f);
+    EXPECT_EQ(items[1].MaterialKey, 1u);
+    EXPECT_FLOAT_EQ(items[1].DistanceToCamera, 9.0f);
+
+    EXPECT_EQ(items[2].MaterialKey, 2u);
+    EXPECT_FLOAT_EQ(items[2].DistanceToCamera, 1.0f);
+    EXPECT_EQ(items[3].MaterialKey, 2u);
+    EXPECT_FLOAT_EQ(items[3].DistanceToCamera, 5.0f);
+}
+
+TEST(RenderQueueTests, SortsByMeshWithinSameMaterial)
+{
+    ge::RenderQueue queue;
+
+    auto makeItem = [](std::uint64_t materialKey, std::uint64_t mesh) {
+        ge::RenderItem item;
+        item.MaterialKey = materialKey;
+        item.Mesh = mesh;
+        item.DistanceToCamera = 1.0f;
+        return item;
+    };
+
+    queue.Submit(makeItem(1, 7));
+    queue.Submit(makeItem(1, 3));
+    queue.SortOpaqueByMaterial();
+
+    ASSERT_EQ(queue.GetCount(), 2u);
+    EXPECT_EQ(queue.GetItems()[0].Mesh, 3u);
+    EXPECT_EQ(queue.GetItems()[1].Mesh, 7u);
 }
 
 // -----------------------------------------------------------------------------
@@ -214,14 +257,18 @@ TEST_F(RendererTest, RendersSceneMeshesIntoOffscreenTarget)
     ge::Scene scene("RendererTest");
     scene.OnViewportResize(kTargetSize, kTargetSize);
     AddCamera(scene, {0.0f, 0.0f, 3.0f}, {0.0f, 0.0f, 0.0f});
-    AddQuadEntity(scene, kQuadMeshName, {1.0f, 0.0f, 0.0f, 1.0f});
+    AddSunLight(scene);
+
+    // 粗糙度调高，压低镜面高光，让这个用例专注验证「漫反射颜色正确」
+    const ge::Entity quadEntity = AddQuadEntity(scene, kQuadMeshName, {1.0f, 0.0f, 0.0f, 1.0f});
+    scene.GetRegistry().GetComponent<ge::MaterialComponent>(quadEntity).Roughness = 0.95f;
 
     RenderScene(scene);
 
     const Pixel center = ReadCenterPixel();
-    EXPECT_GT(center.R, 140) << "中心像素应该被红色四边形覆盖";
-    EXPECT_LT(center.G, 40);
-    EXPECT_LT(center.B, 40);
+    EXPECT_GT(center.R, 180) << "中心像素应该被红色四边形覆盖";
+    EXPECT_LT(center.G, 90);
+    EXPECT_LT(center.B, 90);
 
     const ge::RendererStats& stats = m_Renderer->GetStats();
     EXPECT_EQ(stats.TotalEntities, 1u);
@@ -282,6 +329,7 @@ TEST_F(RendererTest, MultipleEntitiesProduceMatchingDrawCalls)
     ge::Scene scene("Multi");
     scene.OnViewportResize(kTargetSize, kTargetSize);
     AddCamera(scene, {0.0f, 0.0f, 6.0f}, {0.0f, 0.0f, 0.0f});
+    AddSunLight(scene);
 
     for (int i = 0; i < 3; ++i)
     {
@@ -297,11 +345,77 @@ TEST_F(RendererTest, MultipleEntitiesProduceMatchingDrawCalls)
     EXPECT_EQ(stats.TotalEntities, 3u);
     EXPECT_EQ(stats.VisibleMeshes, 3u);
     EXPECT_EQ(stats.DrawCalls, 3u);
+    EXPECT_EQ(stats.MaterialSwitches, 1u) << "三种实体材质相同，材质 uniform 只应上传一次";
+    EXPECT_EQ(stats.MeshSwitches, 1u) << "同一网格只应绑定一次";
 
     // 中间那个实体在视野中心，应该是绿色
     const Pixel center = ReadCenterPixel();
-    EXPECT_LT(center.R, 120);
-    EXPECT_GT(center.G, 120);
+    EXPECT_GT(center.G, center.R + 60);
+    EXPECT_GT(center.G, center.B + 60);
+}
+
+// -----------------------------------------------------------------------------
+// 材质分桶：同材质聚在一起，材质 uniform 上传次数 = 材质种类数
+// -----------------------------------------------------------------------------
+TEST_F(RendererTest, GroupsDrawsByMaterialToReduceStateChanges)
+{
+    ASSERT_NE(CreateQuadMesh(*m_Renderer), ge::kInvalidMeshHandle);
+
+    ge::Scene scene("Batching");
+    scene.OnViewportResize(kTargetSize, kTargetSize);
+    AddCamera(scene, {0.0f, 0.0f, 10.0f}, {0.0f, 0.0f, 0.0f});
+    AddSunLight(scene);
+
+    const glm::vec4 red{0.85f, 0.15f, 0.15f, 1.0f};
+    const glm::vec4 blue{0.15f, 0.15f, 0.85f, 1.0f};
+
+    // 交错提交：红、蓝、红、蓝、红 —— 排序后应按材质分成两组
+    const glm::vec4 colors[5] = {red, blue, red, blue, red};
+    for (int i = 0; i < 5; ++i)
+    {
+        const ge::Entity entity = AddQuadEntity(scene, kQuadMeshName, colors[i]);
+        auto& transform = scene.GetRegistry().GetComponent<ge::TransformComponent>(entity);
+        transform.Position = {static_cast<float>(i) * 0.9f - 1.8f, 0.0f, 0.0f};
+        transform.Scale = glm::vec3(0.4f);
+        transform.Dirty = true;
+    }
+
+    RenderScene(scene);
+
+    const ge::RendererStats& stats = m_Renderer->GetStats();
+    EXPECT_EQ(stats.DrawCalls, 5u);
+    EXPECT_EQ(stats.MaterialSwitches, 2u) << "5 个实体只有 2 种材质，材质切换必须是 2 次";
+    EXPECT_EQ(stats.MeshSwitches, 1u) << "所有实体共用一个网格，绑定只应发生一次";
+}
+
+// -----------------------------------------------------------------------------
+// 多光源：场景里的方向光 + 点光都要被采集并上传
+// -----------------------------------------------------------------------------
+TEST_F(RendererTest, CollectsMultipleLightsFromScene)
+{
+    ASSERT_NE(CreateQuadMesh(*m_Renderer), ge::kInvalidMeshHandle);
+
+    ge::Scene scene("Lights");
+    scene.OnViewportResize(kTargetSize, kTargetSize);
+    AddCamera(scene, {0.0f, 0.0f, 3.0f}, {0.0f, 0.0f, 0.0f});
+    AddSunLight(scene, 1.0f);
+
+    const ge::Entity point = scene.CreateEntity("PointLight");
+    auto& pointTransform = scene.GetRegistry().AddComponent<ge::TransformComponent>(point);
+    pointTransform.Position = {0.0f, 0.0f, 2.0f};
+    pointTransform.Dirty = true;
+    auto& pointLight = scene.GetRegistry().AddComponent<ge::LightComponent>(point);
+    pointLight.Type = ge::LightType::Point;
+    pointLight.Color = {0.2f, 0.4f, 1.0f};
+    pointLight.Intensity = 5.0f;
+    pointLight.Range = 10.0f;
+
+    AddQuadEntity(scene);
+    RenderScene(scene);
+
+    EXPECT_EQ(m_Renderer->GetStats().LightsUsed, 2u);
+    EXPECT_EQ(m_Renderer->GetStats().LightsDropped, 0u);
+    EXPECT_EQ(m_Renderer->GetStats().DrawCalls, 1u);
 }
 
 // -----------------------------------------------------------------------------

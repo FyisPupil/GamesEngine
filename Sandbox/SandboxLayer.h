@@ -37,6 +37,7 @@ namespace sandbox
 
     private:
         void BuildCubeLattice(std::uint32_t entityCount);
+        void AddLights();
         void OnSerializationSmokeTest();
 
         bool InitializeRendering();

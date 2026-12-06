@@ -162,6 +162,9 @@ namespace ge::gl
     X(void, Uniform2f, (GLint location, GLfloat v0, GLfloat v1))                             \
     X(void, Uniform3f, (GLint location, GLfloat v0, GLfloat v1, GLfloat v2))                 \
     X(void, Uniform4f, (GLint location, GLfloat v0, GLfloat v1, GLfloat v2, GLfloat v3))     \
+    X(void, Uniform1fv, (GLint location, GLsizei count, const GLfloat* value))               \
+    X(void, Uniform3fv, (GLint location, GLsizei count, const GLfloat* value))               \
+    X(void, Uniform1iv, (GLint location, GLsizei count, const GLint* value))                 \
     X(void, UniformMatrix4fv, (GLint location, GLsizei count, GLboolean transpose, const GLfloat* value)) \
     X(void, GenTextures, (GLsizei n, GLuint* textures))                                      \
     X(void, DeleteTextures, (GLsizei n, const GLuint* textures))                             \
