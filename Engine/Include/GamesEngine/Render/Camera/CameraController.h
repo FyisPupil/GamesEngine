@@ -20,7 +20,11 @@ namespace ge
         explicit CameraController(const glm::vec3& position);
 
         // 每帧调用；内部轮询 Input（WASD 移动、Shift 加速、Ctrl 减速、鼠标视角）
+        // 鼠标视角：光标锁定（F1）或按住鼠标右键拖动时生效
         void OnUpdate(float deltaTime);
+
+        // 直接施加像素位移（供测试与外部输入源使用，不经过 Input）
+        void AddMouseDelta(float deltaX, float deltaY);
 
         const glm::vec3& GetPosition() const { return m_Position; }
         void SetPosition(const glm::vec3& position) { m_Position = position; }

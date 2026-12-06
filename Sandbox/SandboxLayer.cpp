@@ -94,7 +94,7 @@ namespace sandbox
             GE_CORE_ERROR("渲染初始化失败：本阶段需要 OpenGL 4.5 上下文");
         }
 
-        GE_INFO("操作：WASD 移动 / QE 升降 / Shift 加速 / F1 锁定鼠标 / ESC 退出");
+        GE_INFO("操作：WASD 移动 / QE 升降 / Shift 加速 / Ctrl 减速 / 右键拖动转视角 / F1 锁定鼠标 / ESC 退出");
     }
 
     bool SandboxLayer::InitializeRendering()
@@ -273,10 +273,11 @@ namespace sandbox
             const auto& stats = m_Renderer ? m_Renderer->GetStats() : ge::RendererStats{};
             const glm::vec3 cameraPosition = m_CameraController.GetPosition();
 
-            GE_INFO("FPS {0:.1f} | 实体 {1} | 可见 {2} | Draw {3} | 场景 {4:.2f}ms 收集 {5:.2f}ms 排序 {6:.3f}ms 提交 {7:.2f}ms | 摄像机 ({8:.1f}, {9:.1f}, {10:.1f})",
+            GE_INFO("FPS {0:.1f} | 实体 {1} | 可见 {2} | Draw {3} | 场景 {4:.2f}ms 收集 {5:.2f}ms 排序 {6:.3f}ms 提交 {7:.2f}ms | 摄像机 ({8:.1f}, {9:.1f}, {10:.1f}) yaw {11:.1f} pitch {12:.1f}",
                     fps, m_Scene.GetRegistry().GetEntityCount(), stats.VisibleMeshes, stats.DrawCalls,
                     m_LastSceneUpdateMs, stats.CollectTimeMs, stats.SortTimeMs, stats.SubmitTimeMs,
-                    cameraPosition.x, cameraPosition.y, cameraPosition.z);
+                    cameraPosition.x, cameraPosition.y, cameraPosition.z,
+                    m_CameraController.GetYaw(), m_CameraController.GetPitch());
 
             m_StatsAccumulator = 0.0f;
             m_StatsFrames = 0;

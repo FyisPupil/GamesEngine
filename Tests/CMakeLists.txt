@@ -13,6 +13,7 @@ add_executable(EngineTests
     Core/MemoryTests.cpp
     Core/ThreadPoolTests.cpp
     Render/CameraTests.cpp
+    Render/CameraControllerTests.cpp
     Render/CubeGeometryTests.cpp
     ECS/ECSTests.cpp
     Scene/SceneTests.cpp

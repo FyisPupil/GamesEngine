@@ -48,6 +48,13 @@ namespace ge
         m_Yaw = glm::degrees(std::atan2(direction.z, direction.x));
     }
 
+    void CameraController::AddMouseDelta(float deltaX, float deltaY)
+    {
+        // 像素位移 → 角度；yaw 向右为正，pitch 向上为正（屏幕 y 轴向下，所以取负）
+        m_Yaw += deltaX * m_MouseSensitivity;
+        m_Pitch = std::clamp(m_Pitch - deltaY * m_MouseSensitivity, -kMaxPitch, kMaxPitch);
+    }
+
     void CameraController::OnUpdate(float deltaTime)
     {
         if (deltaTime <= 0.0f)
@@ -55,29 +62,28 @@ namespace ge
             return;
         }
 
-        // ---- 鼠标视角（仅光标锁定时）----
-        if (Input::IsCursorLocked())
+        // ---- 鼠标视角：光标锁定（FPS 式）或按住鼠标右键拖动（编辑器式）都生效 ----
+        const bool lookActive = Input::IsCursorLocked() || Input::IsMouseButtonPressed(Mouse::ButtonRight);
+        if (lookActive)
         {
             const auto [mouseX, mouseY] = Input::GetMousePosition();
             if (m_FirstMouseSample)
             {
+                // 刚开始看的时候只记录起点，避免第一帧跳变
                 m_LastMouseX = mouseX;
                 m_LastMouseY = mouseY;
                 m_FirstMouseSample = false;
             }
             else
             {
-                m_Yaw += (mouseX - m_LastMouseX) * m_MouseSensitivity;
-                m_Pitch -= (mouseY - m_LastMouseY) * m_MouseSensitivity;
-                m_Pitch = std::clamp(m_Pitch, -kMaxPitch, kMaxPitch);
-
+                AddMouseDelta(mouseX - m_LastMouseX, mouseY - m_LastMouseY);
                 m_LastMouseX = mouseX;
                 m_LastMouseY = mouseY;
             }
         }
         else
         {
-            m_FirstMouseSample = true; // 解锁时重置，避免重新锁定瞬间跳变
+            m_FirstMouseSample = true;
         }
 
         // ---- 移动基向量 ----
