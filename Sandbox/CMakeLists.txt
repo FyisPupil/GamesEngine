@@ -7,7 +7,10 @@ add_executable(Sandbox
     SandboxLayer.cpp
 )
 
-target_link_libraries(Sandbox PRIVATE GamesEngine::Engine)
+target_link_libraries(Sandbox PRIVATE
+    GamesEngine::Engine
+    OpenGLBackend::OpenGLBackend
+)
 
 if(MSVC)
     target_compile_options(Sandbox PRIVATE /utf-8 /W4 /permissive-)

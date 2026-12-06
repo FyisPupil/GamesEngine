@@ -177,11 +177,35 @@ namespace ge
 
     float GLFWWindow::GetAspectRatio() const
     {
-        if (m_Data.Height == 0)
+        const std::uint32_t width = GetFramebufferWidth();
+        const std::uint32_t height = GetFramebufferHeight();
+        if (height == 0)
         {
             return 1.0f;
         }
-        return static_cast<float>(m_Data.Width) / static_cast<float>(m_Data.Height);
+        return static_cast<float>(width) / static_cast<float>(height);
+    }
+
+    std::uint32_t GLFWWindow::GetFramebufferWidth() const
+    {
+        int width = 0;
+        int height = 0;
+        if (m_Window != nullptr)
+        {
+            glfwGetFramebufferSize(m_Window, &width, &height);
+        }
+        return width > 0 ? static_cast<std::uint32_t>(width) : m_Data.Width;
+    }
+
+    std::uint32_t GLFWWindow::GetFramebufferHeight() const
+    {
+        int width = 0;
+        int height = 0;
+        if (m_Window != nullptr)
+        {
+            glfwGetFramebufferSize(m_Window, &width, &height);
+        }
+        return height > 0 ? static_cast<std::uint32_t>(height) : m_Data.Height;
     }
 
     void GLFWWindow::SetVSync(bool enabled)

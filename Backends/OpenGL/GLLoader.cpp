@@ -1,4 +1,4 @@
-#include "Platform/GL/GLLoader.h"
+#include "GLLoader.h"
 
 #include "GamesEngine/Core/Log.h"
 

@@ -24,6 +24,8 @@ namespace ge
 
         std::uint32_t GetWidth() const override { return m_Data.Width; }
         std::uint32_t GetHeight() const override { return m_Data.Height; }
+        std::uint32_t GetFramebufferWidth() const override;
+        std::uint32_t GetFramebufferHeight() const override;
         float GetAspectRatio() const override;
 
         void SetVSync(bool enabled) override;

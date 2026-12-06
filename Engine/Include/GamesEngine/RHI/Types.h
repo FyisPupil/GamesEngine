@@ -1,0 +1,146 @@
+#pragma once
+// =============================================================================
+// RHI 公共类型
+//
+// 红线：这里不允许出现 GLuint / GLenum / VkBuffer / ID3D12Resource 等任何
+// 具体图形 API 的类型，只允许「引擎自己的描述结构」。
+// =============================================================================
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include <glm/glm.hpp>
+
+namespace ge
+{
+    class Window; // 只需要指针，不引入平台头
+}
+
+namespace ge::rhi
+{
+    enum class GraphicsAPI : std::uint8_t
+    {
+        None = 0,
+        OpenGL,
+        Vulkan,
+        D3D12
+    };
+
+    enum class BufferUsage : std::uint8_t
+    {
+        Vertex = 0,
+        Index,
+        Uniform
+    };
+
+    enum class ShaderStage : std::uint8_t
+    {
+        Vertex = 0,
+        Fragment
+    };
+
+    enum class PrimitiveTopology : std::uint8_t
+    {
+        TriangleList = 0,
+        TriangleStrip,
+        LineList,
+        PointList
+    };
+
+    enum class CullMode : std::uint8_t
+    {
+        None = 0,
+        Back,
+        Front
+    };
+
+    enum class BlendMode : std::uint8_t
+    {
+        Disabled = 0,
+        AlphaBlend
+    };
+
+    enum class IndexFormat : std::uint8_t
+    {
+        UInt16 = 0,
+        UInt32
+    };
+
+    struct Viewport
+    {
+        std::uint32_t X = 0;
+        std::uint32_t Y = 0;
+        std::uint32_t Width = 0;
+        std::uint32_t Height = 0;
+    };
+
+    // 一个顶点属性：位置由 layout 中的 location 指定
+    struct VertexAttribute
+    {
+        std::uint32_t Location = 0;
+        std::uint32_t Components = 0; // 1~4
+        std::uint32_t Offset = 0;     // 相对顶点起始的字节偏移
+        bool Normalized = false;
+    };
+
+    struct VertexLayout
+    {
+        std::vector<VertexAttribute> Attributes;
+        std::uint32_t Stride = 0; // 单个顶点字节数
+    };
+
+    struct BufferDesc
+    {
+        std::uint64_t Size = 0;
+        BufferUsage Usage = BufferUsage::Vertex;
+        bool Dynamic = false; // true 表示会频繁 Update
+        const char* DebugName = nullptr;
+    };
+
+    struct ShaderDesc
+    {
+        // 阶段 05/06 用 GLSL 源码；阶段 11 换成 SPIR-V 字节码时再加字段
+        std::string VertexSource;
+        std::string FragmentSource;
+        std::string DebugName;
+    };
+
+    struct PipelineDesc
+    {
+        std::shared_ptr<class RHIShader> Shader;
+        VertexLayout Layout;
+        PrimitiveTopology Topology = PrimitiveTopology::TriangleList;
+        CullMode Cull = CullMode::None;
+        bool DepthTest = true;
+        bool DepthWrite = true;
+        BlendMode Blend = BlendMode::Disabled;
+    };
+
+    struct RenderPassDesc
+    {
+        glm::vec4 ClearColor{0.07f, 0.08f, 0.10f, 1.0f};
+        float ClearDepth = 1.0f;
+        bool ClearColorEnabled = true;
+        bool ClearDepthEnabled = true;
+        Viewport ViewportSize{};
+    };
+
+    struct DeviceDesc
+    {
+        Window* TargetWindow = nullptr;
+        bool VSync = true;
+        const char* ApplicationName = "GamesEngine";
+    };
+
+    inline const char* ToString(GraphicsAPI api)
+    {
+        switch (api)
+        {
+        case GraphicsAPI::OpenGL: return "OpenGL";
+        case GraphicsAPI::Vulkan: return "Vulkan";
+        case GraphicsAPI::D3D12: return "D3D12";
+        default: return "None";
+        }
+    }
+}

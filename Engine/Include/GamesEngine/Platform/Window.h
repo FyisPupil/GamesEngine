@@ -35,6 +35,9 @@ namespace ge
 
         virtual std::uint32_t GetWidth() const = 0;
         virtual std::uint32_t GetHeight() const = 0;
+        // 物理像素尺寸：高 DPI 下与逻辑尺寸不同，viewport 必须用它
+        virtual std::uint32_t GetFramebufferWidth() const = 0;
+        virtual std::uint32_t GetFramebufferHeight() const = 0;
         virtual float GetAspectRatio() const = 0;
 
         virtual void SetVSync(bool enabled) = 0;

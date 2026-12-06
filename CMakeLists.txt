@@ -40,6 +40,7 @@ message(STATUS "Legacy Demo  : ${GRE_BUILD_LEGACY_DEMO}")
 message(STATUS "=====================================")
 
 add_subdirectory(Engine)
+add_subdirectory(Backends/OpenGL)
 
 if(GRE_BUILD_SANDBOX)
     add_subdirectory(Sandbox)

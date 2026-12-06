@@ -34,16 +34,60 @@ namespace ge::gl
     using GLsizeiptr = std::ptrdiff_t;
     using GLintptr = std::ptrdiff_t;
 
-    // ---- 用到的少量常量（数值来自 OpenGL 规范）----
+    // ---- 用到的常量（数值来自 OpenGL 规范）----
     constexpr GLenum GL_VENDOR = 0x1F00;
     constexpr GLenum GL_RENDERER = 0x1F01;
     constexpr GLenum GL_VERSION = 0x1F02;
     constexpr GLenum GL_SHADING_LANGUAGE_VERSION = 0x8B8C;
 
+    // 布尔/缓冲目标/用途
+    constexpr GLboolean GL_FALSE = 0;
+    constexpr GLboolean GL_TRUE = 1;
+    constexpr GLenum GL_ARRAY_BUFFER = 0x8892;
+    constexpr GLenum GL_ELEMENT_ARRAY_BUFFER = 0x8893;
+    constexpr GLenum GL_UNIFORM_BUFFER = 0x8A11;
+    constexpr GLenum GL_STATIC_DRAW = 0x88E4;
+    constexpr GLenum GL_DYNAMIC_DRAW = 0x88E8;
+
+    // 图元拓扑
+    constexpr GLenum GL_POINTS = 0x0000;
+    constexpr GLenum GL_LINES = 0x0001;
+    constexpr GLenum GL_TRIANGLES = 0x0004;
+    constexpr GLenum GL_TRIANGLE_STRIP = 0x0005;
+
+    // 着色器
+    constexpr GLenum GL_VERTEX_SHADER = 0x8B31;
+    constexpr GLenum GL_FRAGMENT_SHADER = 0x8B30;
+    constexpr GLenum GL_COMPILE_STATUS = 0x8B81;
+    constexpr GLenum GL_LINK_STATUS = 0x8B82;
+    constexpr GLenum GL_INFO_LOG_LENGTH = 0x8B84;
+
+    // 顶点属性数据类型
+    constexpr GLenum GL_FLOAT = 0x1406;
+    constexpr GLenum GL_UNSIGNED_SHORT = 0x1403;
+    constexpr GLenum GL_UNSIGNED_INT = 0x1405;
+
+    // 固定功能状态
+    constexpr GLenum GL_DEPTH_TEST = 0x0B71;
+    constexpr GLenum GL_BLEND = 0x0BE2;
+    constexpr GLenum GL_SRC_ALPHA = 0x0302;
+    constexpr GLenum GL_ONE_MINUS_SRC_ALPHA = 0x0303;
+    constexpr GLenum GL_CULL_FACE = 0x0B44;
+    constexpr GLenum GL_BACK = 0x0405;
+    constexpr GLenum GL_FRONT = 0x0404;
+    constexpr GLenum GL_CCW = 0x0901;
+    constexpr GLenum GL_LESS = 0x0201;
+    constexpr GLenum GL_LEQUAL = 0x0203;
+
+    // 清屏掩码
+    constexpr GLbitfield GL_COLOR_BUFFER_BIT = 0x00004000;
+    constexpr GLbitfield GL_DEPTH_BUFFER_BIT = 0x00000100;
+
     // ---- 函数清单：新增 GL 函数时在这里加一行 ----
     // 格式：X(返回类型, 去掉 "gl" 前缀的名字, 参数列表)
 #define GE_GL_FUNCTION_LIST(X)                                                              \
     X(GLenum, GetError, ())                                                                 \
+    X(void, Finish, ())                                                                     \
     X(const unsigned char*, GetString, (GLenum name))                                        \
     X(void, Viewport, (GLint x, GLint y, GLsizei width, GLsizei height))                    \
     X(void, ClearColor, (GLfloat red, GLfloat green, GLfloat blue, GLfloat alpha))           \
@@ -51,6 +95,7 @@ namespace ge::gl
     X(void, Enable, (GLenum cap))                                                            \
     X(void, Disable, (GLenum cap))                                                           \
     X(void, DepthFunc, (GLenum func))                                                        \
+    X(void, DepthMask, (GLboolean flag))                                                     \
     X(void, BlendFunc, (GLenum sfactor, GLenum dfactor))                                     \
     X(void, CullFace, (GLenum mode))                                                         \
     X(void, FrontFace, (GLenum mode))                                                        \

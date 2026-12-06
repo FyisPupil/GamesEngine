@@ -22,11 +22,10 @@ set(ENGINE_SOURCES
     Source/Core/Memory/LinearAllocator.cpp
     Source/Core/Thread/ThreadPool.cpp
     Source/Core/Timer.cpp
-    Source/Platform/GraphicsContext.cpp
-    Source/Platform/GL/GLLoader.cpp
     Source/Platform/Input.cpp
     Source/Platform/Window.cpp
     Source/Platform/GLFW/GLFWWindow.cpp
+    Source/RHI/BackendFactory.cpp
     Source/Render/Camera/Camera.cpp
     Source/Render/Camera/CameraController.cpp
     Source/Scene/Scene.cpp
