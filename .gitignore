@@ -1,0 +1,35 @@
+# ---- 构建产物 ----
+/build/
+/build-*/
+/out/
+/.vs/
+/.vscode/
+*.user
+*.sln
+*.vcxproj*
+*.obj
+*.pdb
+*.ilk
+*.exp
+*.lib
+*.exe
+*.dll
+
+# ---- 第三方源码：体积大（glm 95MB、googletest 19MB），不入库。
+#      版本与获取方式见 docs/dependencies.md，scripts/fetch-deps.ps1 可一键拉取。
+/3rd/
+
+# ---- 着色器编译产物（由 build 目录生成）----
+/shaders/*.spv
+
+# ---- 运行时 ----
+/logs/
+/imgui.ini
+
+# ---- vcpkg manifest 模式的本地安装目录 ----
+/vcpkg_installed/
+
+# ---- 本地临时文件 ----
+*.tmp
+*.bak
+/.cache/

@@ -1,0 +1,59 @@
+{
+  "version": 6,
+  "cmakeMinimumRequired": {
+    "major": 3,
+    "minor": 25,
+    "patch": 0
+  },
+  "configurePresets": [
+    {
+      "name": "windows-x64",
+      "displayName": "Windows x64 / vcpkg / Debug",
+      "description": "阶段 01 骨架默认配置：Engine 静态库 + Sandbox + 旧 CMakeDemo",
+      "binaryDir": "${sourceDir}/build",
+      "cacheVariables": {
+        "CMAKE_TOOLCHAIN_FILE": "D:/fangyan/ENV/vcpkg/scripts/buildsystems/vcpkg.cmake",
+        "VCPKG_TARGET_TRIPLET": "x64-windows",
+        "VCPKG_MANIFEST_MODE": "OFF",
+        "VCPKG_APPLOCAL_DEPS": "ON",
+        "CMAKE_BUILD_TYPE": "Debug"
+      }
+    },
+    {
+      "name": "windows-x64-release",
+      "displayName": "Windows x64 / vcpkg / Release",
+      "inherits": "windows-x64",
+      "binaryDir": "${sourceDir}/build-release",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release"
+      }
+    },
+    {
+      "name": "engine-only",
+      "displayName": "Windows x64 / 仅 Engine + Sandbox",
+      "description": "不构建旧 CMakeDemo（瘦构建，调试引擎代码时更快）",
+      "inherits": "windows-x64",
+      "binaryDir": "${sourceDir}/build-engine",
+      "cacheVariables": {
+        "GRE_BUILD_LEGACY_DEMO": "OFF"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "debug",
+      "configurePreset": "windows-x64",
+      "configuration": "Debug"
+    },
+    {
+      "name": "release",
+      "configurePreset": "windows-x64-release",
+      "configuration": "Release"
+    },
+    {
+      "name": "engine-only-debug",
+      "configurePreset": "engine-only",
+      "configuration": "Debug"
+    }
+  ]
+}

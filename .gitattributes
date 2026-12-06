@@ -1,0 +1,13 @@
+# 统一换行：仓库内 LF，Windows 工作区由 core.autocrlf 决定
+* text=auto
+
+# 二进制资源不要做文本转换
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.spv binary
+*.ttf binary
+*.ico binary
+
+# PowerShell 脚本保持 CRLF，避免某些环境解析异常
+*.ps1 text eol=crlf
