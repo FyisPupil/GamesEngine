@@ -1,5 +1,6 @@
-﻿#include "GamesEngine/Renderer/Renderer.h"
+#include "GamesEngine/Renderer/Renderer.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cstddef>
 #include <limits>
@@ -7,6 +8,7 @@
 #include <vector>
 
 #include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtc/type_ptr.hpp>
 
 #include "GamesEngine/Core/Log.h"
 #include "GamesEngine/Renderer/LightData.h"
@@ -27,9 +29,13 @@ layout(location = 0) in vec3 aPosition;
 layout(location = 1) in vec3 aNormal;
 layout(location = 2) in vec2 aUv;
 
+// 每实例数据：4x vec4 组成模型矩阵（按列存）
+layout(location = 3) in vec4 aInstanceRow0;
+layout(location = 4) in vec4 aInstanceRow1;
+layout(location = 5) in vec4 aInstanceRow2;
+layout(location = 6) in vec4 aInstanceRow3;
+
 uniform mat4 uViewProjection;
-uniform mat4 uModel;
-uniform mat4 uNormalMatrix; // 逆转置，处理非均匀缩放
 
 out vec3 vWorldPosition;
 out vec3 vWorldNormal;
@@ -37,9 +43,12 @@ out vec2 vUv;
 
 void main()
 {
-    vec4 world = uModel * vec4(aPosition, 1.0);
+    mat4 model = mat4(aInstanceRow0, aInstanceRow1, aInstanceRow2, aInstanceRow3);
+    vec4 world = model * vec4(aPosition, 1.0);
+
     vWorldPosition = world.xyz;
-    vWorldNormal = mat3(uNormalMatrix) * aNormal;
+    // 逆转置处理非均匀缩放
+    vWorldNormal = transpose(inverse(mat3(model))) * aNormal;
     vUv = aUv;
     gl_Position = uViewProjection * world;
 }
@@ -227,12 +236,17 @@ void main()
         const char* kShadowVertexShader = R"(#version 450 core
 layout(location = 0) in vec3 aPosition;
 
+layout(location = 3) in vec4 aInstanceRow0;
+layout(location = 4) in vec4 aInstanceRow1;
+layout(location = 5) in vec4 aInstanceRow2;
+layout(location = 6) in vec4 aInstanceRow3;
+
 uniform mat4 uLightViewProjection;
-uniform mat4 uModel;
 
 void main()
 {
-    gl_Position = uLightViewProjection * uModel * vec4(aPosition, 1.0);
+    mat4 model = mat4(aInstanceRow0, aInstanceRow1, aInstanceRow2, aInstanceRow3);
+    gl_Position = uLightViewProjection * model * vec4(aPosition, 1.0);
 }
 )";
 
@@ -363,10 +377,16 @@ void main()
         rhi::PipelineDesc pipelineDesc;
         pipelineDesc.Shader = m_Shader;
         pipelineDesc.Layout.Stride = sizeof(geometry::MeshVertex);
+        pipelineDesc.Layout.InstanceStride = 16 * sizeof(float); // 4x vec4 模型矩阵
         pipelineDesc.Layout.Attributes = {
-            {0, 3, static_cast<std::uint32_t>(offsetof(geometry::MeshVertex, Position)), false},
-            {1, 3, static_cast<std::uint32_t>(offsetof(geometry::MeshVertex, Normal)), false},
-            {2, 2, static_cast<std::uint32_t>(offsetof(geometry::MeshVertex, Uv)), false},
+            {0, 3, static_cast<std::uint32_t>(offsetof(geometry::MeshVertex, Position)), false, 0, false},
+            {1, 3, static_cast<std::uint32_t>(offsetof(geometry::MeshVertex, Normal)), false, 0, false},
+            {2, 2, static_cast<std::uint32_t>(offsetof(geometry::MeshVertex, Uv)), false, 0, false},
+            // 每实例一列模型矩阵
+            {3, 4, 0, false, 1, true},
+            {4, 4, 4 * sizeof(float), false, 1, true},
+            {5, 4, 8 * sizeof(float), false, 1, true},
+            {6, 4, 12 * sizeof(float), false, 1, true},
         };
         pipelineDesc.Topology = rhi::PrimitiveTopology::TriangleList;
         pipelineDesc.Cull = rhi::CullMode::Back;
@@ -447,8 +467,13 @@ void main()
         rhi::PipelineDesc shadowPipelineDesc;
         shadowPipelineDesc.Shader = m_ShadowShader;
         shadowPipelineDesc.Layout.Stride = sizeof(geometry::MeshVertex);
+        shadowPipelineDesc.Layout.InstanceStride = 16 * sizeof(float);
         shadowPipelineDesc.Layout.Attributes = {
-            {0, 3, static_cast<std::uint32_t>(offsetof(geometry::MeshVertex, Position)), false},
+            {0, 3, static_cast<std::uint32_t>(offsetof(geometry::MeshVertex, Position)), false, 0, false},
+            {3, 4, 0, false, 1, true},
+            {4, 4, 4 * sizeof(float), false, 1, true},
+            {5, 4, 8 * sizeof(float), false, 1, true},
+            {6, 4, 12 * sizeof(float), false, 1, true},
         };
         shadowPipelineDesc.Topology = rhi::PrimitiveTopology::TriangleList;
         shadowPipelineDesc.Cull = rhi::CullMode::Back;
@@ -583,6 +608,77 @@ void main()
         return projection * view;
     }
 
+    void Renderer::BuildBatches(const std::vector<RenderItem>& items)
+    {
+        m_Batches.clear();
+        m_InstanceScratch.resize(items.size() * 16u);
+
+        // 实例矩阵：按队列顺序连续存放，批次的 FirstInstance 直接作为偏移
+        for (std::size_t i = 0; i < items.size(); ++i)
+        {
+            const float* source = glm::value_ptr(items[i].Model);
+            std::copy(source, source + 16, m_InstanceScratch.begin() + static_cast<std::ptrdiff_t>(i * 16u));
+        }
+
+        // 划分批次：队列已按「材质键 → 网格 → 距离」排序，连续且键相同的即为一个批次
+        std::size_t index = 0;
+        while (index < items.size())
+        {
+            Batch batch;
+            batch.MaterialKey = items[index].MaterialKey;
+            batch.Mesh = items[index].Mesh;
+            batch.FirstInstance = static_cast<std::uint32_t>(index);
+
+            std::size_t count = 1;
+            while (index + count < items.size() && items[index + count].MaterialKey == batch.MaterialKey &&
+                   items[index + count].Mesh == batch.Mesh)
+            {
+                ++count;
+            }
+
+            batch.InstanceCount = static_cast<std::uint32_t>(count);
+            m_Batches.push_back(batch);
+            index += count;
+        }
+    }
+
+    bool Renderer::EnsureInstanceBuffer(std::uint32_t instanceCount)
+    {
+        if (instanceCount == 0)
+        {
+            return false;
+        }
+        if (m_InstanceBuffer && instanceCount <= m_InstanceCapacity)
+        {
+            return true;
+        }
+
+        std::uint32_t capacity = m_InstanceCapacity > 0 ? m_InstanceCapacity * 2u : 256u;
+        while (capacity < instanceCount)
+        {
+            capacity *= 2u;
+        }
+
+        rhi::BufferDesc desc;
+        desc.Size = static_cast<std::uint64_t>(capacity) * 16u * sizeof(float);
+        desc.Usage = rhi::BufferUsage::Vertex;
+        desc.Dynamic = true; // 每帧重写
+        desc.DebugName = "InstanceMatrices";
+
+        auto buffer = m_Device.CreateBuffer(desc, nullptr);
+        if (!buffer)
+        {
+            GE_CORE_ERROR("Renderer：实例缓冲创建失败（容量 {0}）", capacity);
+            return false;
+        }
+
+        m_InstanceBuffer = std::move(buffer);
+        m_InstanceCapacity = capacity;
+        GE_CORE_INFO("实例缓冲已分配：{0} 个实例（{1} KB）", capacity,
+                     static_cast<std::uint64_t>(capacity) * 16u * sizeof(float) / 1024u);
+        return true;
+    }
+
     void Renderer::RenderShadowPass(const std::vector<RenderItem>& items)
     {
         if (!m_ShadowsEnabled || !m_ShadowTarget || !m_ShadowPipeline)
@@ -601,34 +697,65 @@ void main()
         m_CommandBuffer->SetPipeline(m_ShadowPipeline.get());
         m_CommandBuffer->SetUniform("uLightViewProjection", m_LightViewProjection);
 
-        MeshHandle lastMesh = kInvalidMeshHandle;
-        bool hasMesh = false;
-
-        for (const RenderItem& item : items)
+        // 阴影 Pass 同样用实例化：队列已按网格聚在一起，把连续的同网格投影物体合成一次绘制
+        if (m_InstanceBuffer && m_InstanceCapacity >= items.size())
         {
-            if (!item.CastShadow)
+            std::size_t index = 0;
+            while (index < items.size())
             {
-                continue;
-            }
+                if (!items[index].CastShadow)
+                {
+                    ++index;
+                    continue;
+                }
 
-            const auto meshIt = m_Meshes.find(item.Mesh);
-            if (meshIt == m_Meshes.end())
-            {
-                continue;
-            }
-            const GpuMesh& mesh = *meshIt->second;
+                const auto meshIt = m_Meshes.find(items[index].Mesh);
+                if (meshIt == m_Meshes.end())
+                {
+                    ++index;
+                    continue;
+                }
 
-            if (!hasMesh || item.Mesh != lastMesh)
-            {
+                std::size_t count = 1;
+                while (index + count < items.size() && items[index + count].CastShadow &&
+                       items[index + count].Mesh == items[index].Mesh)
+                {
+                    ++count;
+                }
+
+                const GpuMesh& mesh = *meshIt->second;
                 m_CommandBuffer->BindVertexBuffer(mesh.VertexBuffer.get());
                 m_CommandBuffer->BindIndexBuffer(mesh.IndexBuffer.get(), rhi::IndexFormat::UInt32);
-                lastMesh = item.Mesh;
-                hasMesh = true;
-            }
+                m_CommandBuffer->BindInstanceBuffer(m_InstanceBuffer.get(),
+                                                    static_cast<std::uint32_t>(index) * 16u * sizeof(float));
+                m_CommandBuffer->DrawIndexedInstanced(static_cast<std::uint32_t>(count), mesh.IndexCount);
+                ++m_Stats.ShadowDrawCalls;
 
-            m_CommandBuffer->SetUniform("uModel", item.Model);
-            m_CommandBuffer->DrawIndexed(mesh.IndexCount);
-            ++m_Stats.ShadowDrawCalls;
+                index += count;
+            }
+        }
+        else
+        {
+            // 实例缓冲不可用时退化为逐实体绘制
+            for (const RenderItem& item : items)
+            {
+                if (!item.CastShadow)
+                {
+                    continue;
+                }
+
+                const auto meshIt = m_Meshes.find(item.Mesh);
+                if (meshIt == m_Meshes.end())
+                {
+                    continue;
+                }
+                const GpuMesh& mesh = *meshIt->second;
+                m_CommandBuffer->BindVertexBuffer(mesh.VertexBuffer.get());
+                m_CommandBuffer->BindIndexBuffer(mesh.IndexBuffer.get(), rhi::IndexFormat::UInt32);
+                m_CommandBuffer->SetUniform("uModel", item.Model);
+                m_CommandBuffer->DrawIndexed(mesh.IndexCount);
+                ++m_Stats.ShadowDrawCalls;
+            }
         }
 
         m_CommandBuffer->EndRenderPass();
@@ -844,7 +971,17 @@ void main()
 
         const std::vector<RenderItem>& items = m_Queue.GetItems();
 
-        // ---- 5. 阴影 Pass ----
+        // ---- 5. 划分批次 + 准备实例数据（整帧一次性上传）----
+        BuildBatches(items);
+        if (!items.empty() && EnsureInstanceBuffer(static_cast<std::uint32_t>(items.size())))
+        {
+            m_InstanceBuffer->Update(m_InstanceScratch.data(),
+                                     static_cast<std::uint64_t>(items.size()) * 16u * sizeof(float), 0);
+        }
+        m_Stats.Batches = static_cast<std::uint32_t>(m_Batches.size());
+        m_Stats.Instances = static_cast<std::uint32_t>(items.size());
+
+        // ---- 6. 阴影 Pass ----
         const double shadowStart = NowMs();
         if (m_ShadowsEnabled && hasDirectionalLight && !items.empty())
         {
@@ -946,24 +1083,20 @@ void main()
             m_CommandBuffer->SetUniform("uLightCount", 0);
         }
 
-        // 逐实体提交
-        std::uint64_t lastMaterialKey = 0;
-        MeshHandle lastMesh = kInvalidMeshHandle;
-        bool hasMaterial = false;
-        bool hasMesh = false;
-
-        for (const RenderItem& item : items)
+        // 绘制：开启实例化时每个批次一次 DrawCall；关闭时回退到逐实体
+        if (m_InstancingEnabled)
         {
-            const auto meshIt = m_Meshes.find(item.Mesh);
-            if (meshIt == m_Meshes.end())
+            for (const Batch& batch : m_Batches)
             {
-                continue;
-            }
-            const GpuMesh& mesh = *meshIt->second;
+                const auto meshIt = m_Meshes.find(batch.Mesh);
+                if (meshIt == m_Meshes.end())
+                {
+                    continue;
+                }
+                const GpuMesh& mesh = *meshIt->second;
+                const RenderItem& first = items[batch.FirstInstance];
+                const MaterialComponent& material = first.Material != nullptr ? *first.Material : m_DefaultMaterial;
 
-            if (!hasMaterial || item.MaterialKey != lastMaterialKey)
-            {
-                const MaterialComponent& material = item.Material != nullptr ? *item.Material : m_DefaultMaterial;
                 m_CommandBuffer->SetUniform("uAlbedo", material.Albedo);
                 m_CommandBuffer->SetUniform("uMetallic", material.Metallic);
                 m_CommandBuffer->SetUniform("uRoughness", material.Roughness);
@@ -972,26 +1105,64 @@ void main()
                 m_CommandBuffer->SetUniform("uEmissiveStrength", material.EmissiveStrength);
                 m_CommandBuffer->SetUniform("uUvScale", material.UvScale);
                 m_CommandBuffer->SetUniform("uUvOffset", material.UvOffset);
-
-                lastMaterialKey = item.MaterialKey;
-                hasMaterial = true;
                 ++m_Stats.MaterialSwitches;
-            }
 
-            if (!hasMesh || item.Mesh != lastMesh)
-            {
                 m_CommandBuffer->BindVertexBuffer(mesh.VertexBuffer.get());
                 m_CommandBuffer->BindIndexBuffer(mesh.IndexBuffer.get(), rhi::IndexFormat::UInt32);
-                lastMesh = item.Mesh;
-                hasMesh = true;
+                m_CommandBuffer->BindInstanceBuffer(m_InstanceBuffer.get(), batch.FirstInstance * 16u * sizeof(float));
                 ++m_Stats.MeshSwitches;
-            }
 
-            const glm::mat4 normalMatrix(glm::transpose(glm::inverse(glm::mat3(item.Model))));
-            m_CommandBuffer->SetUniform("uModel", item.Model);
-            m_CommandBuffer->SetUniform("uNormalMatrix", normalMatrix);
-            m_CommandBuffer->DrawIndexed(mesh.IndexCount);
-            ++m_Stats.DrawCalls;
+                m_CommandBuffer->DrawIndexedInstanced(batch.InstanceCount, mesh.IndexCount);
+                ++m_Stats.DrawCalls;
+            }
+        }
+        else
+        {
+            std::uint64_t lastMaterialKey = 0;
+            MeshHandle lastMesh = kInvalidMeshHandle;
+            bool hasMaterial = false;
+            bool hasMesh = false;
+
+            for (std::size_t i = 0; i < items.size(); ++i)
+            {
+                const RenderItem& item = items[i];
+                const auto meshIt = m_Meshes.find(item.Mesh);
+                if (meshIt == m_Meshes.end())
+                {
+                    continue;
+                }
+                const GpuMesh& mesh = *meshIt->second;
+
+                if (!hasMaterial || item.MaterialKey != lastMaterialKey)
+                {
+                    const MaterialComponent& material = item.Material != nullptr ? *item.Material : m_DefaultMaterial;
+                    m_CommandBuffer->SetUniform("uAlbedo", material.Albedo);
+                    m_CommandBuffer->SetUniform("uMetallic", material.Metallic);
+                    m_CommandBuffer->SetUniform("uRoughness", material.Roughness);
+                    m_CommandBuffer->SetUniform("uAmbientOcclusion", material.AmbientOcclusion);
+                    m_CommandBuffer->SetUniform("uEmissive", material.Emissive);
+                    m_CommandBuffer->SetUniform("uEmissiveStrength", material.EmissiveStrength);
+                    m_CommandBuffer->SetUniform("uUvScale", material.UvScale);
+                    m_CommandBuffer->SetUniform("uUvOffset", material.UvOffset);
+
+                    lastMaterialKey = item.MaterialKey;
+                    hasMaterial = true;
+                    ++m_Stats.MaterialSwitches;
+                }
+
+                if (!hasMesh || item.Mesh != lastMesh)
+                {
+                    m_CommandBuffer->BindVertexBuffer(mesh.VertexBuffer.get());
+                    m_CommandBuffer->BindIndexBuffer(mesh.IndexBuffer.get(), rhi::IndexFormat::UInt32);
+                    lastMesh = item.Mesh;
+                    hasMesh = true;
+                    ++m_Stats.MeshSwitches;
+                }
+
+                m_CommandBuffer->BindInstanceBuffer(m_InstanceBuffer.get(), static_cast<std::uint32_t>(i) * 16u * sizeof(float));
+                m_CommandBuffer->DrawIndexedInstanced(1, mesh.IndexCount);
+                ++m_Stats.DrawCalls;
+            }
         }
 
         m_CommandBuffer->EndRenderPass();

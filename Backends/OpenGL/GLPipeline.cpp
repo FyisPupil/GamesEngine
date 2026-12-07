@@ -116,7 +116,9 @@ namespace ge::rhi
         }
     }
 
-    void GLPipeline::SetupVertexAttributes(const GLBuffer& vertexBuffer) const
+    void GLPipeline::SetupVertexAttributes(const GLBuffer& vertexBuffer,
+                                           const GLBuffer* instanceBuffer,
+                                           std::uint32_t instanceOffsetBytes) const
     {
         if (m_VAO == 0)
         {
@@ -124,10 +126,16 @@ namespace ge::rhi
         }
 
         gl::BindVertexArray(m_VAO);
-        gl::BindBuffer(gl::GL_ARRAY_BUFFER, vertexBuffer.GetHandle());
 
+        // ---- 逐顶点流 ----
+        gl::BindBuffer(gl::GL_ARRAY_BUFFER, vertexBuffer.GetHandle());
         for (const VertexAttribute& attribute : m_Desc.Layout.Attributes)
         {
+            if (attribute.PerInstance)
+            {
+                continue;
+            }
+
             gl::EnableVertexAttribArray(attribute.Location);
             gl::VertexAttribPointer(attribute.Location,
                                     static_cast<gl::GLint>(attribute.Components),
@@ -135,9 +143,37 @@ namespace ge::rhi
                                     attribute.Normalized ? gl::GL_TRUE : gl::GL_FALSE,
                                     static_cast<gl::GLsizei>(m_Desc.Layout.Stride),
                                     reinterpret_cast<const void*>(static_cast<std::uintptr_t>(attribute.Offset)));
+            gl::VertexAttribDivisor(attribute.Location, 0);
         }
 
-        // 解绑 VAO 前保持 ARRAY_BUFFER 绑定是安全的，这里显式还原
+        // ---- 每实例流 ----
+        const unsigned int instanceHandle = instanceBuffer != nullptr ? instanceBuffer->GetHandle() : 0;
+        gl::BindBuffer(gl::GL_ARRAY_BUFFER, instanceHandle);
+
+        for (const VertexAttribute& attribute : m_Desc.Layout.Attributes)
+        {
+            if (!attribute.PerInstance)
+            {
+                continue;
+            }
+
+            if (instanceHandle == 0)
+            {
+                gl::DisableVertexAttribArray(attribute.Location);
+                continue;
+            }
+
+            gl::EnableVertexAttribArray(attribute.Location);
+            gl::VertexAttribPointer(
+                attribute.Location,
+                static_cast<gl::GLint>(attribute.Components),
+                gl::GL_FLOAT,
+                attribute.Normalized ? gl::GL_TRUE : gl::GL_FALSE,
+                static_cast<gl::GLsizei>(m_Desc.Layout.InstanceStride),
+                reinterpret_cast<const void*>(static_cast<std::uintptr_t>(attribute.Offset + instanceOffsetBytes)));
+            gl::VertexAttribDivisor(attribute.Location, 1);
+        }
+
         gl::BindBuffer(gl::GL_ARRAY_BUFFER, 0);
     }
 

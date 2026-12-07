@@ -419,8 +419,10 @@ TEST_F(RendererTest, MultipleEntitiesProduceMatchingDrawCalls)
     const ge::RendererStats& stats = m_Renderer->GetStats();
     EXPECT_EQ(stats.TotalEntities, 3u);
     EXPECT_EQ(stats.VisibleMeshes, 3u);
-    EXPECT_EQ(stats.DrawCalls, 3u);
-    EXPECT_EQ(stats.MaterialSwitches, 1u) << "三种实体材质相同，材质 uniform 只应上传一次";
+    EXPECT_EQ(stats.DrawCalls, 1u) << "3 个实体同网格同材质，实例化后应合并成 1 次绘制";
+    EXPECT_EQ(stats.Batches, 1u);
+    EXPECT_EQ(stats.Instances, 3u);
+    EXPECT_EQ(stats.MaterialSwitches, 1u) << "同一批次材质 uniform 只上传一次";
     EXPECT_EQ(stats.MeshSwitches, 1u) << "同一网格只应绑定一次";
 
     // 中间那个实体在视野中心，应该是绿色（ACES 会压缩饱和度，所以用相对差判断）
@@ -458,9 +460,11 @@ TEST_F(RendererTest, GroupsDrawsByMaterialToReduceStateChanges)
     RenderScene(scene);
 
     const ge::RendererStats& stats = m_Renderer->GetStats();
-    EXPECT_EQ(stats.DrawCalls, 5u);
-    EXPECT_EQ(stats.MaterialSwitches, 2u) << "5 个实体只有 2 种材质，材质切换必须是 2 次";
-    EXPECT_EQ(stats.MeshSwitches, 1u) << "所有实体共用一个网格，绑定只应发生一次";
+    EXPECT_EQ(stats.VisibleMeshes, 5u);
+    EXPECT_EQ(stats.DrawCalls, 2u) << "5 个实体只有 2 种材质，实例化后应合并成 2 次绘制";
+    EXPECT_EQ(stats.Batches, 2u);
+    EXPECT_EQ(stats.MaterialSwitches, 2u);
+    EXPECT_EQ(stats.MeshSwitches, 2u) << "每个批次各自绑定一次网格";
 }
 
 // -----------------------------------------------------------------------------
@@ -536,11 +540,53 @@ TEST_F(RendererTest, ShadowsDarkenOccludedGeometry)
     m_Renderer->SetShadowsEnabled(true);
     RenderScene(scene);
     const double brightnessWithShadows = AverageBrightness();
-    EXPECT_EQ(m_Renderer->GetStats().ShadowDrawCalls, 2u) << "两个立方体都应写入阴影贴图";
+    EXPECT_EQ(m_Renderer->GetStats().ShadowDrawCalls, 1u) << "两个立方体同网格同材质，实例化后合并为 1 次";
 
     EXPECT_LT(brightnessWithShadows, brightnessWithoutShadows)
         << "开启阴影后，被遮挡区域应变暗（无阴影 " << brightnessWithoutShadows << " / 有阴影 "
         << brightnessWithShadows << "）";
+}
+
+// -----------------------------------------------------------------------------
+// 实例化可关闭：关闭后回退到逐实体绘制，画面必须一致
+// -----------------------------------------------------------------------------
+TEST_F(RendererTest, DisablingInstancingFallsBackToPerEntityDraws)
+{
+    ASSERT_NE(CreateQuadMesh(*m_Renderer), ge::kInvalidMeshHandle);
+
+    ge::Scene scene("Fallback");
+    scene.OnViewportResize(kTargetSize, kTargetSize);
+    AddCamera(scene, {0.0f, 0.0f, 10.0f}, {0.0f, 0.0f, 0.0f});
+    AddSunLight(scene);
+
+    for (int i = 0; i < 4; ++i)
+    {
+        const ge::Entity entity = AddQuadEntity(scene, kQuadMeshName, {0.4f, 0.6f, 0.9f, 1.0f});
+        auto& transform = scene.GetRegistry().GetComponent<ge::TransformComponent>(entity);
+        transform.Position = {static_cast<float>(i) * 0.8f - 1.2f, 0.0f, 0.0f};
+        transform.Scale = glm::vec3(0.35f);
+        transform.Dirty = true;
+        scene.GetRegistry().GetComponent<ge::MaterialComponent>(entity).Roughness = 0.9f;
+    }
+
+    m_Renderer->SetInstancingEnabled(true);
+    RenderScene(scene);
+    const ge::RendererStats instancedStats = m_Renderer->GetStats();
+    const Pixel instancedCenter = ReadCenterPixel();
+
+    m_Renderer->SetInstancingEnabled(false);
+    RenderScene(scene);
+    const ge::RendererStats perEntityStats = m_Renderer->GetStats();
+    const Pixel perEntityCenter = ReadCenterPixel();
+
+    EXPECT_EQ(instancedStats.DrawCalls, 1u);
+    EXPECT_EQ(perEntityStats.DrawCalls, 4u);
+    EXPECT_EQ(instancedStats.Instances, 4u);
+
+    // 两条路径的像素结果必须一致（允许 1 个色阶误差）
+    EXPECT_NEAR(perEntityCenter.R, instancedCenter.R, 1);
+    EXPECT_NEAR(perEntityCenter.G, instancedCenter.G, 1);
+    EXPECT_NEAR(perEntityCenter.B, instancedCenter.B, 1);
 }
 
 // -----------------------------------------------------------------------------

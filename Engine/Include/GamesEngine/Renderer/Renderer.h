@@ -40,6 +40,8 @@ namespace ge
         std::uint32_t MaterialSwitches = 0; // 材质 uniform 重新上传次数
         std::uint32_t MeshSwitches = 0;     // 顶点/索引缓冲重新绑定次数
         std::uint32_t ShadowDrawCalls = 0;  // 阴影贴图 Pass 的绘制次数
+        std::uint32_t Batches = 0;          // 批次数量（同网格 + 同材质为一组）
+        std::uint32_t Instances = 0;        // 实例总数
         double CollectTimeMs = 0.0;
         double SortTimeMs = 0.0;
         double ShadowTimeMs = 0.0;
@@ -82,6 +84,10 @@ namespace ge
         void SetExposure(float exposure) { m_Exposure = exposure; }
         float GetExposure() const { return m_Exposure; }
 
+        // 实例化开关：关掉后回退到逐实体绘制（用于对比/排查 GPU 兼容问题）
+        void SetInstancingEnabled(bool enabled) { m_InstancingEnabled = enabled; }
+        bool IsInstancingEnabled() const { return m_InstancingEnabled; }
+
         // ---- 每帧 ----
         void Render(Scene& scene);
 
@@ -108,6 +114,10 @@ namespace ge
         glm::mat4 ComputeLightSpaceMatrix(const std::vector<RenderItem>& items, const glm::vec3& lightDirection) const;
         void RenderShadowPass(const std::vector<RenderItem>& items);
         void RenderTonemapPass();
+
+        // 把排序后的渲染项划分成「同网格 + 同材质」的批次，并准备实例矩阵数据
+        void BuildBatches(const std::vector<RenderItem>& items);
+        bool EnsureInstanceBuffer(std::uint32_t instanceCount);
 
         rhi::RHIDevice& m_Device;
 
@@ -143,6 +153,20 @@ namespace ge
 
         RenderQueue m_Queue;
         RendererStats m_Stats;
+
+        struct Batch
+        {
+            std::uint64_t MaterialKey = 0;
+            MeshHandle Mesh = 0;
+            std::uint32_t FirstInstance = 0;
+            std::uint32_t InstanceCount = 0;
+        };
+
+        std::vector<Batch> m_Batches;
+        std::vector<float> m_InstanceScratch; // 每实例 16 个 float
+        std::unique_ptr<rhi::RHIBuffer> m_InstanceBuffer;
+        std::uint32_t m_InstanceCapacity = 0;
+        bool m_InstancingEnabled = true;
 
         MaterialComponent m_DefaultMaterial;
         std::uint64_t m_DefaultMaterialKey = 0;

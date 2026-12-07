@@ -16,12 +16,12 @@
 | Scene | ✅ | Transform 层级、Movement/Transform/Camera 系统、SceneManager、JSON 序列化 |
 | RHI | ✅ | 设备 / 缓冲 / 着色器 / 管线 / 命令缓冲 / 纹理（含 RGBA16F、可采样深度）/ 采样器 / 帧缓冲 / uniform 数组 / 像素回读 |
 | OpenGL Backend | ✅ | 手写 GL loader（74 个函数）+ 全套资源实现 |
-| Renderer | ✅ | PBR（GGX/Smith/Schlick）、多光源（≤16）、材质分桶、方向光阴影（PCF）、HDR + ACES + gamma |
+| Renderer | ✅ | PBR（GGX/Smith/Schlick）、多光源（≤16）、材质分桶 + **实例化绘制**、方向光阴影（PCF）、HDR + ACES + gamma |
 | Resources / Physics / Editor | ⬜ | 阶段 08 起 |
 
-实测数据（Debug，RTX 5080）：1000 实体创建 2.7 ms，场景更新 0.9 ms/帧；
-1004 个网格 + 5 个光源（1 方向光 / 3 点光 / 1 聚光）+ 2048² 阴影贴图时：
-只发生 **9 次材质切换、1 次网格绑定**，收集 0.85 ms / 排序 0.14 ms / 提交 1.6 ms，110+ FPS。
+实测数据（Debug，RTX 5080）：1004 个网格 + 5 个光源 + 2048² 阴影贴图，
+按「材质 + 网格」分组成 **9 个批次、9 次 DrawCall**（实例化前是 1004 次），
+提交耗时 1.55 ms → **0.05 ms**，阴影 Pass 同样 1004 → 9 次，稳定 162 FPS（VSync）。
 
 ## 架构约束
 
@@ -70,7 +70,7 @@ cmake --build --preset engine-only-debug
 ctest --test-dir build -C Debug --output-on-failure
 ```
 
-当前 98 个用例（Core / Camera / 几何 / ECS / Scene / 序列化 / 离屏渲染 / Renderer / 光源打包 / 材质键 / 阴影 / 色调映射），
+当前 99 个用例（Core / Camera / 几何 / ECS / Scene / 序列化 / 离屏渲染 / Renderer / 光源打包 / 材质键 / 阴影 / 色调映射 / 实例化回退），
 Debug 与 Release 均全绿。
 
 其中 `Tests/RHI/OpenGLOffscreenTests.cpp` 是真正的集成测试：创建隐藏窗口拿到

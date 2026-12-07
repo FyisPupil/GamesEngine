@@ -31,8 +31,11 @@ namespace ge::rhi
         // 应用着色器与固定功能状态
         void Apply() const;
 
-        // 把顶点缓冲的属性指针写进本管线的 VAO
-        void SetupVertexAttributes(const GLBuffer& vertexBuffer) const;
+        // 把顶点/实例缓冲的属性指针写进本管线的 VAO
+        // instanceBuffer 为空时，PerInstance 属性会被禁用
+        void SetupVertexAttributes(const GLBuffer& vertexBuffer,
+                                   const GLBuffer* instanceBuffer = nullptr,
+                                   std::uint32_t instanceOffsetBytes = 0) const;
 
         // 索引缓冲的绑定属于 VAO 状态
         void BindIndexBuffer(const GLBuffer& indexBuffer) const;

@@ -329,10 +329,10 @@ namespace sandbox
             const auto& stats = m_Renderer ? m_Renderer->GetStats() : ge::RendererStats{};
             const glm::vec3 cameraPosition = m_CameraController.GetPosition();
 
-            GE_INFO("FPS {0:.1f} | 实体 {1} | 可见 {2} | Draw {3} | 材质切换 {4} 网格切换 {5} 光源 {6} | 场景 {7:.2f}ms 收集 {8:.2f}ms 排序 {9:.3f}ms 提交 {10:.2f}ms | 摄像机 ({11:.1f}, {12:.1f}, {13:.1f}) yaw {14:.1f} pitch {15:.1f}",
-                    fps, m_Scene.GetRegistry().GetEntityCount(), stats.VisibleMeshes, stats.DrawCalls,
-                    stats.MaterialSwitches, stats.MeshSwitches, stats.LightsUsed,
-                    m_LastSceneUpdateMs, stats.CollectTimeMs, stats.SortTimeMs, stats.SubmitTimeMs,
+            GE_INFO("FPS {0:.1f} | 实体 {1} | 可见 {2} | 批次 {3} | Draw {4} | 实例 {5} | 材质切换 {6} 网格切换 {7} 光源 {8} | 场景 {9:.2f}ms 收集 {10:.2f}ms 排序 {11:.3f}ms 阴影 {12:.2f}ms 提交 {13:.2f}ms | 摄像机 ({14:.1f}, {15:.1f}, {16:.1f}) yaw {17:.1f} pitch {18:.1f}",
+                    fps, m_Scene.GetRegistry().GetEntityCount(), stats.VisibleMeshes, stats.Batches,
+                    stats.DrawCalls, stats.Instances, stats.MaterialSwitches, stats.MeshSwitches, stats.LightsUsed,
+                    m_LastSceneUpdateMs, stats.CollectTimeMs, stats.SortTimeMs, stats.ShadowTimeMs, stats.SubmitTimeMs,
                     cameraPosition.x, cameraPosition.y, cameraPosition.z,
                     m_CameraController.GetYaw(), m_CameraController.GetPitch());
 

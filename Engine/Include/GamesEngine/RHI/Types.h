@@ -103,14 +103,18 @@ namespace ge::rhi
     {
         std::uint32_t Location = 0;
         std::uint32_t Components = 0; // 1~4
-        std::uint32_t Offset = 0;     // 相对顶点起始的字节偏移
+        std::uint32_t Offset = 0;     // 相对所在缓冲起始的字节偏移
         bool Normalized = false;
+        // 0 = 逐顶点流（顶点缓冲），1 = 每实例流（实例缓冲）
+        std::uint32_t BufferSlot = 0;
+        bool PerInstance = false;     // 等价于 GL 的 attribute divisor = 1
     };
 
     struct VertexLayout
     {
         std::vector<VertexAttribute> Attributes;
-        std::uint32_t Stride = 0; // 单个顶点字节数
+        std::uint32_t Stride = 0;         // 逐顶点流的字节步长
+        std::uint32_t InstanceStride = 0; // 每实例流的字节步长（有实例属性时必填）
     };
 
     struct BufferDesc

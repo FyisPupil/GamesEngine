@@ -17,6 +17,8 @@ namespace ge::rhi
         m_Pipeline = nullptr;
         m_VertexBuffer = nullptr;
         m_IndexBuffer = nullptr;
+        m_InstanceBuffer = nullptr;
+        m_InstanceOffset = 0;
         m_Target = nullptr;
         m_InRenderPass = false;
     }
@@ -91,7 +93,7 @@ namespace ge::rhi
         // 如果顶点缓冲已经绑定过，重新写一遍属性（保证顺序无关）
         if (m_VertexBuffer != nullptr)
         {
-            m_Pipeline->SetupVertexAttributes(*m_VertexBuffer);
+            m_Pipeline->SetupVertexAttributes(*m_VertexBuffer, m_InstanceBuffer, m_InstanceOffset);
         }
     }
 
@@ -111,7 +113,24 @@ namespace ge::rhi
 
         if (m_Pipeline != nullptr)
         {
-            m_Pipeline->SetupVertexAttributes(*m_VertexBuffer);
+            m_Pipeline->SetupVertexAttributes(*m_VertexBuffer, m_InstanceBuffer, m_InstanceOffset);
+        }
+    }
+
+    void GLCommandBuffer::BindInstanceBuffer(RHIBuffer* buffer, std::uint32_t offsetBytes)
+    {
+        m_InstanceBuffer = dynamic_cast<GLBuffer*>(buffer);
+        if (m_InstanceBuffer == nullptr)
+        {
+            GE_CORE_ERROR("GLCommandBuffer：传入的实例缓冲不是 OpenGL 缓冲");
+            return;
+        }
+
+        m_InstanceOffset = offsetBytes;
+
+        if (m_Pipeline != nullptr && m_VertexBuffer != nullptr)
+        {
+            m_Pipeline->SetupVertexAttributes(*m_VertexBuffer, m_InstanceBuffer, m_InstanceOffset);
         }
     }
 
@@ -275,7 +294,7 @@ namespace ge::rhi
             return;
         }
 
-        m_Pipeline->SetupVertexAttributes(*m_VertexBuffer);
+        m_Pipeline->SetupVertexAttributes(*m_VertexBuffer, m_InstanceBuffer, m_InstanceOffset);
         gl::DrawArrays(m_Pipeline->GetPrimitiveMode(),
                        static_cast<gl::GLint>(firstVertex),
                        static_cast<gl::GLsizei>(vertexCount));
@@ -289,12 +308,32 @@ namespace ge::rhi
             return;
         }
 
-        m_Pipeline->SetupVertexAttributes(*m_VertexBuffer);
+        m_Pipeline->SetupVertexAttributes(*m_VertexBuffer, m_InstanceBuffer, m_InstanceOffset);
         m_Pipeline->BindIndexBuffer(*m_IndexBuffer);
         gl::DrawElements(m_Pipeline->GetPrimitiveMode(),
                          static_cast<gl::GLsizei>(indexCount),
                          m_IndexType,
                          reinterpret_cast<const void*>(static_cast<std::uintptr_t>(firstIndex) *
                                                        (m_IndexType == gl::GL_UNSIGNED_SHORT ? 2u : 4u)));
+    }
+
+    void GLCommandBuffer::DrawIndexedInstanced(std::uint32_t instanceCount,
+                                               std::uint32_t indexCount,
+                                               std::uint32_t firstIndex)
+    {
+        if (!m_InRenderPass || m_Pipeline == nullptr || m_VertexBuffer == nullptr || m_IndexBuffer == nullptr ||
+            indexCount == 0 || instanceCount == 0)
+        {
+            return;
+        }
+
+        m_Pipeline->SetupVertexAttributes(*m_VertexBuffer, m_InstanceBuffer, m_InstanceOffset);
+        m_Pipeline->BindIndexBuffer(*m_IndexBuffer);
+        gl::DrawElementsInstanced(m_Pipeline->GetPrimitiveMode(),
+                                  static_cast<gl::GLsizei>(indexCount),
+                                  m_IndexType,
+                                  reinterpret_cast<const void*>(static_cast<std::uintptr_t>(firstIndex) *
+                                                                (m_IndexType == gl::GL_UNSIGNED_SHORT ? 2u : 4u)),
+                                  static_cast<gl::GLsizei>(instanceCount));
     }
 }

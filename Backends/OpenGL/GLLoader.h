@@ -145,6 +145,7 @@ namespace ge::gl
     X(void, EnableVertexAttribArray, (GLuint index))                                         \
     X(void, DisableVertexAttribArray, (GLuint index))                                        \
     X(void, VertexAttribPointer, (GLuint index, GLint size, GLenum type, GLboolean normalized, GLsizei stride, const void* pointer)) \
+    X(void, VertexAttribDivisor, (GLuint index, GLuint divisor))                             \
     X(GLuint, CreateShader, (GLenum type))                                                   \
     X(void, ShaderSource, (GLuint shader, GLsizei count, const char* const* string, const GLint* length)) \
     X(void, CompileShader, (GLuint shader))                                                  \
@@ -194,7 +195,8 @@ namespace ge::gl
     X(void, DrawBuffers, (GLsizei n, const GLenum* bufs))                                     \
     X(void, ReadPixels, (GLint x, GLint y, GLsizei width, GLsizei height, GLenum format, GLenum type, void* pixels)) \
     X(void, DrawArrays, (GLenum mode, GLint first, GLsizei count))                            \
-    X(void, DrawElements, (GLenum mode, GLsizei count, GLenum type, const void* indices))
+    X(void, DrawElements, (GLenum mode, GLsizei count, GLenum type, const void* indices))      \
+    X(void, DrawElementsInstanced, (GLenum mode, GLsizei count, GLenum type, const void* indices, GLsizei instancecount))
 
     // 注意：params 本身已带括号，这里不能再加一层
 #define GE_GL_DECLARE_TYPE(ret, name, params) using PFN_##name = ret(GE_GL_APIENTRY*)params;

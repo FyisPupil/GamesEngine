@@ -33,6 +33,8 @@ namespace ge::rhi
         virtual void SetPipeline(RHIPipeline* pipeline) = 0;
         virtual void BindVertexBuffer(RHIBuffer* buffer, std::uint32_t offset = 0) = 0;
         virtual void BindIndexBuffer(RHIBuffer* buffer, IndexFormat format = IndexFormat::UInt32) = 0;
+        // 实例缓冲：布局里 PerInstance 的属性从这里取数据；offsetBytes 用于同一帧内多批次共用一块缓冲
+        virtual void BindInstanceBuffer(RHIBuffer* buffer, std::uint32_t offsetBytes = 0) = 0;
 
         // 纹理与采样器按槽位绑定（对应 GL 的 texture unit / Vulkan 的 binding）
         virtual void BindTexture(std::uint32_t slot, RHITexture* texture) = 0;
@@ -54,5 +56,8 @@ namespace ge::rhi
 
         virtual void Draw(std::uint32_t vertexCount, std::uint32_t firstVertex = 0) = 0;
         virtual void DrawIndexed(std::uint32_t indexCount, std::uint32_t firstIndex = 0) = 0;
+        virtual void DrawIndexedInstanced(std::uint32_t instanceCount,
+                                          std::uint32_t indexCount,
+                                          std::uint32_t firstIndex = 0) = 0;
     };
 }
