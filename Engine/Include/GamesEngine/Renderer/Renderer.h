@@ -39,8 +39,10 @@ namespace ge
         std::uint32_t LightsDropped = 0;   // 超出容量被丢弃的光源
         std::uint32_t MaterialSwitches = 0; // 材质 uniform 重新上传次数
         std::uint32_t MeshSwitches = 0;     // 顶点/索引缓冲重新绑定次数
+        std::uint32_t ShadowDrawCalls = 0;  // 阴影贴图 Pass 的绘制次数
         double CollectTimeMs = 0.0;
         double SortTimeMs = 0.0;
+        double ShadowTimeMs = 0.0;
         double SubmitTimeMs = 0.0;         // RHI 命令提交（GL 下即绘制耗时）
     };
 
@@ -71,6 +73,15 @@ namespace ge
         void SetAmbient(float ambient) { m_Ambient = ambient; }
         float GetAmbient() const { return m_Ambient; }
 
+        // 方向光阴影（2048x2048 深度贴图 + PCF）
+        void SetShadowsEnabled(bool enabled) { m_ShadowsEnabled = enabled; }
+        bool AreShadowsEnabled() const { return m_ShadowsEnabled; }
+        void SetShadowMapSize(std::uint32_t size);
+
+        // HDR → ACES 色调映射的曝光系数
+        void SetExposure(float exposure) { m_Exposure = exposure; }
+        float GetExposure() const { return m_Exposure; }
+
         // ---- 每帧 ----
         void Render(Scene& scene);
 
@@ -90,6 +101,13 @@ namespace ge
         };
 
         bool InitializePipeline();
+        bool CreateShadowResources(std::uint32_t size);
+        bool CreateTonemapResources();
+        bool EnsureHdrTarget(std::uint32_t width, std::uint32_t height);
+
+        glm::mat4 ComputeLightSpaceMatrix(const std::vector<RenderItem>& items, const glm::vec3& lightDirection) const;
+        void RenderShadowPass(const std::vector<RenderItem>& items);
+        void RenderTonemapPass();
 
         rhi::RHIDevice& m_Device;
 
@@ -98,6 +116,26 @@ namespace ge
         std::unique_ptr<rhi::RHITexture> m_DefaultTexture;
         std::unique_ptr<rhi::RHISampler> m_Sampler;
         std::unique_ptr<rhi::RHICommandBuffer> m_CommandBuffer;
+
+        // ---- 阴影 ----
+        std::shared_ptr<rhi::RHIShader> m_ShadowShader;
+        std::unique_ptr<rhi::RHIPipeline> m_ShadowPipeline;
+        std::unique_ptr<rhi::RHIFramebuffer> m_ShadowTarget;
+        std::unique_ptr<rhi::RHISampler> m_ShadowSampler;
+        std::uint32_t m_ShadowMapSize = 2048;
+        glm::mat4 m_LightViewProjection{1.0f};
+        bool m_ShadowsEnabled = true;
+        bool m_WarnedNoDirectionalLight = false;
+
+        // ---- HDR + 色调映射 ----
+        std::unique_ptr<rhi::RHIFramebuffer> m_HdrTarget;
+        std::uint32_t m_HdrWidth = 0;
+        std::uint32_t m_HdrHeight = 0;
+        std::shared_ptr<rhi::RHIShader> m_TonemapShader;
+        std::unique_ptr<rhi::RHIPipeline> m_TonemapPipeline;
+        std::unique_ptr<rhi::RHIBuffer> m_FullscreenTriangle;
+        std::unique_ptr<rhi::RHISampler> m_LinearClampSampler;
+        float m_Exposure = 1.0f;
 
         std::unordered_map<std::uint64_t, std::unique_ptr<GpuMesh>> m_Meshes;
         std::unordered_map<std::string, MeshHandle> m_MeshesByName;

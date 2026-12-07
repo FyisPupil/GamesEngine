@@ -131,8 +131,9 @@ namespace sandbox
             return false;
         }
 
-        m_Renderer->SetAmbient(0.22f);
-        m_Renderer->SetClearColor({0.07f, 0.08f, 0.10f, 1.0f});
+        m_Renderer->SetAmbient(0.05f);
+        m_Renderer->SetClearColor({0.008f, 0.010f, 0.016f, 1.0f});
+        m_Renderer->SetExposure(1.0f);
 
         GE_INFO("渲染就绪：{0} / {1}", m_Device->GetBackendName(), m_Device->GetAdapterName());
         return true;
@@ -190,7 +191,7 @@ namespace sandbox
         auto& sunLight = registry.AddComponent<ge::LightComponent>(sun);
         sunLight.Type = ge::LightType::Directional;
         sunLight.Color = {1.0f, 0.96f, 0.88f};
-        sunLight.Intensity = 3.4f;
+        sunLight.Intensity = 2.4f;
 
         // ---- 三个彩色点光：红 / 绿 / 蓝，环绕格点 ----
         const glm::vec3 pointColors[3] = {{1.0f, 0.28f, 0.22f}, {0.25f, 1.0f, 0.38f}, {0.28f, 0.45f, 1.0f}};
@@ -206,7 +207,7 @@ namespace sandbox
             auto& light = registry.AddComponent<ge::LightComponent>(lightEntity);
             light.Type = ge::LightType::Point;
             light.Color = pointColors[i];
-            light.Intensity = 28.0f;
+            light.Intensity = 10.0f;
             light.Range = 18.0f;
         }
 
@@ -220,7 +221,7 @@ namespace sandbox
         auto& spotLight = registry.AddComponent<ge::LightComponent>(spotEntity);
         spotLight.Type = ge::LightType::Spot;
         spotLight.Color = {1.0f, 0.98f, 0.92f};
-        spotLight.Intensity = 70.0f;
+        spotLight.Intensity = 26.0f;
         spotLight.Range = 45.0f;
         spotLight.InnerConeDegrees = 16.0f;
         spotLight.OuterConeDegrees = 30.0f;

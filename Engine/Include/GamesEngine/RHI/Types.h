@@ -73,6 +73,7 @@ namespace ge::rhi
     {
         RGBA8 = 0,
         RGBA8_SRGB,
+        RGBA16F, // HDR 渲染目标
         Depth24
     };
 
@@ -153,6 +154,8 @@ namespace ge::rhi
         bool HasColor = true;
         bool HasDepth = true;
         TextureFormat ColorFormat = TextureFormat::RGBA8;
+        // true 时深度用纹理（可被采样，阴影贴图需要）；false 用 renderbuffer（更快）
+        bool SampleableDepth = false;
         const char* DebugName = nullptr;
     };
 

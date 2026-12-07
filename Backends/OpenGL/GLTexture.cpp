@@ -20,6 +20,8 @@ namespace ge::rhi
             {
             case TextureFormat::RGBA8_SRGB:
                 return {gl::GL_SRGB8_ALPHA8, gl::GL_RGBA, gl::GL_UNSIGNED_BYTE};
+            case TextureFormat::RGBA16F:
+                return {gl::GL_RGBA16F, gl::GL_RGBA, gl::GL_FLOAT};
             case TextureFormat::Depth24:
                 return {gl::GL_DEPTH_COMPONENT24, gl::GL_DEPTH_COMPONENT, gl::GL_UNSIGNED_INT};
             case TextureFormat::RGBA8:
@@ -53,11 +55,15 @@ namespace ge::rhi
                        formatInfo.Type,
                        initialData);
 
-        // 默认采样状态：不依赖 mipmap，保证纹理「完整」可采样
-        gl::TexParameteri(gl::GL_TEXTURE_2D, gl::GL_TEXTURE_MIN_FILTER, static_cast<gl::GLint>(gl::GL_LINEAR));
-        gl::TexParameteri(gl::GL_TEXTURE_2D, gl::GL_TEXTURE_MAG_FILTER, static_cast<gl::GLint>(gl::GL_LINEAR));
-        gl::TexParameteri(gl::GL_TEXTURE_2D, gl::GL_TEXTURE_WRAP_S, static_cast<gl::GLint>(gl::GL_REPEAT));
-        gl::TexParameteri(gl::GL_TEXTURE_2D, gl::GL_TEXTURE_WRAP_T, static_cast<gl::GLint>(gl::GL_REPEAT));
+        // 默认采样状态：不依赖 mipmap，保证纹理「完整」可采样。
+        // 深度纹理只能用 NEAREST 过滤（无对比模式时线性过滤是未定义行为）。
+        const bool isDepth = (m_Format == TextureFormat::Depth24);
+        gl::TexParameteri(gl::GL_TEXTURE_2D, gl::GL_TEXTURE_MIN_FILTER,
+                          static_cast<gl::GLint>(isDepth ? gl::GL_NEAREST : gl::GL_LINEAR));
+        gl::TexParameteri(gl::GL_TEXTURE_2D, gl::GL_TEXTURE_MAG_FILTER,
+                          static_cast<gl::GLint>(isDepth ? gl::GL_NEAREST : gl::GL_LINEAR));
+        gl::TexParameteri(gl::GL_TEXTURE_2D, gl::GL_TEXTURE_WRAP_S, static_cast<gl::GLint>(gl::GL_CLAMP_TO_EDGE));
+        gl::TexParameteri(gl::GL_TEXTURE_2D, gl::GL_TEXTURE_WRAP_T, static_cast<gl::GLint>(gl::GL_CLAMP_TO_EDGE));
 
         if (desc.GenerateMipmaps)
         {

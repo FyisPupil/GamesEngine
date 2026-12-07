@@ -104,6 +104,7 @@ namespace ge::gl
     constexpr GLenum GL_RGBA = 0x1908;
     constexpr GLenum GL_RGB = 0x1907;
     constexpr GLenum GL_RGBA8 = 0x8058;
+    constexpr GLenum GL_RGBA16F = 0x881A;
     constexpr GLenum GL_SRGB8_ALPHA8 = 0x8C43;
     constexpr GLenum GL_UNSIGNED_BYTE = 0x1401;
     constexpr GLenum GL_DEPTH_COMPONENT = 0x1902;
@@ -115,6 +116,7 @@ namespace ge::gl
     constexpr GLenum GL_COLOR_ATTACHMENT0 = 0x8CE0;
     constexpr GLenum GL_DEPTH_ATTACHMENT = 0x8D00;
     constexpr GLenum GL_FRAMEBUFFER_COMPLETE = 0x8CD5;
+    constexpr GLenum GL_NONE = 0x0000;
 
     // ---- 函数清单：新增 GL 函数时在这里加一行 ----
     // 格式：X(返回类型, 去掉 "gl" 前缀的名字, 参数列表)
@@ -189,6 +191,7 @@ namespace ge::gl
     X(void, BindRenderbuffer, (GLenum target, GLuint renderbuffer))                           \
     X(void, RenderbufferStorage, (GLenum target, GLenum internalformat, GLsizei width, GLsizei height)) \
     X(void, FramebufferRenderbuffer, (GLenum target, GLenum attachment, GLenum renderbuffertarget, GLuint renderbuffer)) \
+    X(void, DrawBuffers, (GLsizei n, const GLenum* bufs))                                     \
     X(void, ReadPixels, (GLint x, GLint y, GLsizei width, GLsizei height, GLenum format, GLenum type, void* pixels)) \
     X(void, DrawArrays, (GLenum mode, GLint first, GLsizei count))                            \
     X(void, DrawElements, (GLenum mode, GLsizei count, GLenum type, const void* indices))

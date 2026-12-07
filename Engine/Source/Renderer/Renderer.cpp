@@ -1,9 +1,12 @@
-#include "GamesEngine/Renderer/Renderer.h"
+﻿#include "GamesEngine/Renderer/Renderer.h"
 
 #include <chrono>
 #include <cstddef>
+#include <limits>
 #include <string>
 #include <vector>
+
+#include <glm/gtc/matrix_transform.hpp>
 
 #include "GamesEngine/Core/Log.h"
 #include "GamesEngine/Renderer/LightData.h"
@@ -18,6 +21,7 @@ namespace ge
 {
     namespace
     {
+        // ---------------------------------------------------------------- PBR
         const char* kMeshVertexShader = R"(#version 450 core
 layout(location = 0) in vec3 aPosition;
 layout(location = 1) in vec3 aNormal;
@@ -41,7 +45,6 @@ void main()
 }
 )";
 
-        // Cook-Torrance PBR（GGX 分布 + Smith 几何 + Schlick 菲涅尔）
         const char* kMeshFragmentShader = R"(#version 450 core
 const int MAX_LIGHTS = 16;
 
@@ -75,6 +78,13 @@ uniform float uLightRanges[MAX_LIGHTS];
 uniform float uLightInnerCos[MAX_LIGHTS];
 uniform float uLightOuterCos[MAX_LIGHTS];
 
+// ---- 方向光阴影 ----
+uniform sampler2D uShadowMap;
+uniform mat4      uLightSpaceMatrix;
+uniform int       uShadowEnabled;
+uniform float     uShadowBias;
+uniform vec2      uShadowTexelSize;
+
 out vec4 FragColor;
 
 const float PI = 3.14159265359;
@@ -107,6 +117,38 @@ vec3 FresnelSchlick(float cosTheta, vec3 F0)
     return F0 + (1.0 - F0) * pow(clamp(1.0 - cosTheta, 0.0, 1.0), 5.0);
 }
 
+// 3x3 PCF：软阴影边缘，同时缓解低分辨率阴影贴图的锯齿
+float ComputeShadow(vec3 worldPosition, vec3 N, vec3 L)
+{
+    if (uShadowEnabled == 0)
+    {
+        return 1.0;
+    }
+
+    vec4 lightSpace = uLightSpaceMatrix * vec4(worldPosition + N * 0.03, 1.0);
+    vec3 proj = lightSpace.xyz / lightSpace.w;
+    proj = proj * 0.5 + 0.5;
+
+    if (proj.x < 0.0 || proj.x > 1.0 || proj.y < 0.0 || proj.y > 1.0 || proj.z > 1.0)
+    {
+        return 1.0; // 阴影贴图范围外不做遮挡
+    }
+
+    // 斜面自阴影偏移：掠射角越大偏移越大
+    float bias = max(uShadowBias * (1.0 - dot(N, L)), uShadowBias * 0.2);
+
+    float shadow = 0.0;
+    for (int x = -1; x <= 1; ++x)
+    {
+        for (int y = -1; y <= 1; ++y)
+        {
+            float closestDepth = texture(uShadowMap, proj.xy + vec2(x, y) * uShadowTexelSize).r;
+            shadow += (proj.z - bias > closestDepth) ? 0.0 : 1.0;
+        }
+    }
+    return shadow / 9.0;
+}
+
 vec3 EvaluateLight(int index, vec3 N, vec3 V, vec3 P, vec3 F0, vec3 albedo, float roughness, float metallic)
 {
     vec3 L;
@@ -114,7 +156,6 @@ vec3 EvaluateLight(int index, vec3 N, vec3 V, vec3 P, vec3 F0, vec3 albedo, floa
 
     if (uLightTypes[index] == 0)
     {
-        // 方向光：uLightDirections 是光线传播方向，指向光源要取反
         L = normalize(-uLightDirections[index]);
     }
     else
@@ -123,7 +164,6 @@ vec3 EvaluateLight(int index, vec3 N, vec3 V, vec3 P, vec3 F0, vec3 albedo, floa
         float distance = length(toLight);
         L = toLight / max(distance, 1.0e-4);
 
-        // 平滑的平方反比衰减，并在 range 处截止
         float radius = max(uLightRanges[index], 1.0e-3);
         float ratio = clamp(distance / radius, 0.0, 1.0);
         attenuation = (1.0 - ratio * ratio) / (1.0 + distance * distance);
@@ -170,17 +210,85 @@ void main()
     vec3 Lo = vec3(0.0);
     for (int i = 0; i < uLightCount; ++i)
     {
-        Lo += EvaluateLight(i, N, V, vWorldPosition, F0, albedo, roughness, metallic);
+        vec3 L = (uLightTypes[i] == 0) ? normalize(-uLightDirections[i]) : normalize(uLightPositions[i] - vWorldPosition);
+        float visibility = (uLightTypes[i] == 0) ? ComputeShadow(vWorldPosition, N, L) : 1.0;
+        Lo += EvaluateLight(i, N, V, vWorldPosition, F0, albedo, roughness, metallic) * visibility;
     }
 
     vec3 ambient = albedo * uAmbient * uAmbientOcclusion;
     vec3 color = ambient + Lo + uEmissive * uEmissiveStrength;
 
-    // 线性输出 → gamma 编码（色调映射留给阶段 07 第 3 步）
-    color = pow(clamp(color, 0.0, 1.0), vec3(1.0 / 2.2));
+    // 输出线性 HDR，色调映射与 gamma 由后处理 Pass 负责
     FragColor = vec4(color, uAlbedo.a);
 }
 )";
+
+        // ------------------------------------------------------------ 阴影
+        const char* kShadowVertexShader = R"(#version 450 core
+layout(location = 0) in vec3 aPosition;
+
+uniform mat4 uLightViewProjection;
+uniform mat4 uModel;
+
+void main()
+{
+    gl_Position = uLightViewProjection * uModel * vec4(aPosition, 1.0);
+}
+)";
+
+        const char* kShadowFragmentShader = R"(#version 450 core
+void main()
+{
+    // 深度只写不读，颜色输出没有意义（目标没有颜色附件）
+}
+)";
+
+        // ------------------------------------------------- 色调映射（后处理）
+        const char* kTonemapVertexShader = R"(#version 450 core
+layout(location = 0) in vec3 aPosition;
+
+out vec2 vUv;
+
+void main()
+{
+    vUv = aPosition.xy * 0.5 + 0.5;
+    gl_Position = vec4(aPosition, 1.0);
+}
+)";
+
+        const char* kTonemapFragmentShader = R"(#version 450 core
+in vec2 vUv;
+
+uniform sampler2D uHdrColor;
+uniform float uExposure;
+
+out vec4 FragColor;
+
+// ACES filmic（Narkowicz 近似）
+vec3 ACESFilm(vec3 x)
+{
+    const float a = 2.51;
+    const float b = 0.03;
+    const float c = 2.43;
+    const float d = 0.59;
+    const float e = 0.14;
+    return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
+}
+
+void main()
+{
+    vec3 hdr = texture(uHdrColor, vUv).rgb * uExposure;
+    vec3 mapped = ACESFilm(hdr);
+    mapped = pow(mapped, vec3(1.0 / 2.2)); // gamma 编码
+    FragColor = vec4(mapped, 1.0);
+}
+)";
+
+        const float kFullscreenTriangleVertices[9] = {
+            -1.0f, -1.0f, 0.0f,
+            3.0f, -1.0f, 0.0f,
+            -1.0f, 3.0f, 0.0f,
+        };
 
         double NowMs()
         {
@@ -196,7 +304,8 @@ void main()
         m_Valid = InitializePipeline();
         if (m_Valid)
         {
-            GE_CORE_INFO("Renderer 初始化完成（PBR 管线 + 1x1 白色纹理，最多 {0} 个光源）", kMaxRendererLights);
+            GE_CORE_INFO("Renderer 初始化完成（PBR + 阴影 {0}x{0} + HDR/ACES，最多 {1} 个光源）", m_ShadowMapSize,
+                         kMaxRendererLights);
         }
     }
 
@@ -204,7 +313,7 @@ void main()
 
     bool Renderer::InitializePipeline()
     {
-        // 1x1 白色默认纹理：没有被材质覆盖时保持中性
+        // 1x1 白色默认纹理
         const std::uint8_t whitePixel[4] = {255, 255, 255, 255};
 
         rhi::TextureDesc textureDesc;
@@ -225,18 +334,26 @@ void main()
         samplerDesc.WrapU = rhi::WrapMode::Repeat;
         samplerDesc.WrapV = rhi::WrapMode::Repeat;
         m_Sampler = m_Device.CreateSampler(samplerDesc);
-        if (!m_Sampler)
+
+        rhi::SamplerDesc clampSamplerDesc;
+        clampSamplerDesc.MinFilter = rhi::FilterMode::Linear;
+        clampSamplerDesc.MagFilter = rhi::FilterMode::Linear;
+        clampSamplerDesc.WrapU = rhi::WrapMode::ClampToEdge;
+        clampSamplerDesc.WrapV = rhi::WrapMode::ClampToEdge;
+        m_LinearClampSampler = m_Device.CreateSampler(clampSamplerDesc);
+
+        if (!m_Sampler || !m_LinearClampSampler)
         {
-            GE_CORE_ERROR("Renderer：默认采样器创建失败");
+            GE_CORE_ERROR("Renderer：采样器创建失败");
             return false;
         }
 
-        rhi::ShaderDesc shaderDesc;
-        shaderDesc.DebugName = "RendererPBR";
-        shaderDesc.VertexSource = kMeshVertexShader;
-        shaderDesc.FragmentSource = kMeshFragmentShader;
-
-        m_Shader = m_Device.CreateShader(shaderDesc);
+        // ---- PBR 管线 ----
+        rhi::ShaderDesc pbrDesc;
+        pbrDesc.DebugName = "RendererPBR";
+        pbrDesc.VertexSource = kMeshVertexShader;
+        pbrDesc.FragmentSource = kMeshFragmentShader;
+        m_Shader = m_Device.CreateShader(pbrDesc);
         if (!m_Shader || !m_Shader->IsValid())
         {
             GE_CORE_ERROR("Renderer：PBR 着色器编译失败");
@@ -271,7 +388,291 @@ void main()
             return false;
         }
 
+        if (!CreateShadowResources(m_ShadowMapSize))
+        {
+            return false;
+        }
+        if (!CreateTonemapResources())
+        {
+            return false;
+        }
+
         return true;
+    }
+
+    bool Renderer::CreateShadowResources(std::uint32_t size)
+    {
+        m_ShadowMapSize = size;
+        m_ShadowTarget.reset();
+        m_ShadowPipeline.reset();
+
+        rhi::FramebufferDesc shadowDesc;
+        shadowDesc.Width = size;
+        shadowDesc.Height = size;
+        shadowDesc.HasColor = false;      // 只有深度
+        shadowDesc.HasDepth = true;
+        shadowDesc.SampleableDepth = true; // 深度必须是纹理才能采样
+        shadowDesc.DebugName = "ShadowMap";
+
+        m_ShadowTarget = m_Device.CreateFramebuffer(shadowDesc);
+        if (!m_ShadowTarget || !m_ShadowTarget->IsValid())
+        {
+            GE_CORE_ERROR("Renderer：阴影贴图创建失败（{0}x{0}）", size);
+            return false;
+        }
+
+        rhi::SamplerDesc shadowSamplerDesc;
+        shadowSamplerDesc.MinFilter = rhi::FilterMode::Nearest;
+        shadowSamplerDesc.MagFilter = rhi::FilterMode::Nearest;
+        shadowSamplerDesc.WrapU = rhi::WrapMode::ClampToEdge;
+        shadowSamplerDesc.WrapV = rhi::WrapMode::ClampToEdge;
+        m_ShadowSampler = m_Device.CreateSampler(shadowSamplerDesc);
+        if (!m_ShadowSampler)
+        {
+            GE_CORE_ERROR("Renderer：阴影采样器创建失败");
+            return false;
+        }
+
+        rhi::ShaderDesc shadowShaderDesc;
+        shadowShaderDesc.DebugName = "ShadowDepth";
+        shadowShaderDesc.VertexSource = kShadowVertexShader;
+        shadowShaderDesc.FragmentSource = kShadowFragmentShader;
+        m_ShadowShader = m_Device.CreateShader(shadowShaderDesc);
+        if (!m_ShadowShader || !m_ShadowShader->IsValid())
+        {
+            GE_CORE_ERROR("Renderer：阴影着色器编译失败");
+            return false;
+        }
+
+        rhi::PipelineDesc shadowPipelineDesc;
+        shadowPipelineDesc.Shader = m_ShadowShader;
+        shadowPipelineDesc.Layout.Stride = sizeof(geometry::MeshVertex);
+        shadowPipelineDesc.Layout.Attributes = {
+            {0, 3, static_cast<std::uint32_t>(offsetof(geometry::MeshVertex, Position)), false},
+        };
+        shadowPipelineDesc.Topology = rhi::PrimitiveTopology::TriangleList;
+        shadowPipelineDesc.Cull = rhi::CullMode::Back;
+        shadowPipelineDesc.DepthTest = true;
+        shadowPipelineDesc.DepthWrite = true;
+        shadowPipelineDesc.Blend = rhi::BlendMode::Disabled;
+
+        m_ShadowPipeline = m_Device.CreatePipeline(shadowPipelineDesc);
+        if (!m_ShadowPipeline || !m_ShadowPipeline->IsValid())
+        {
+            GE_CORE_ERROR("Renderer：阴影管线创建失败");
+            return false;
+        }
+
+        return true;
+    }
+
+    bool Renderer::CreateTonemapResources()
+    {
+        rhi::ShaderDesc shaderDesc;
+        shaderDesc.DebugName = "Tonemap";
+        shaderDesc.VertexSource = kTonemapVertexShader;
+        shaderDesc.FragmentSource = kTonemapFragmentShader;
+        m_TonemapShader = m_Device.CreateShader(shaderDesc);
+        if (!m_TonemapShader || !m_TonemapShader->IsValid())
+        {
+            GE_CORE_ERROR("Renderer：色调映射着色器编译失败");
+            return false;
+        }
+
+        rhi::PipelineDesc pipelineDesc;
+        pipelineDesc.Shader = m_TonemapShader;
+        pipelineDesc.Layout.Stride = 3 * sizeof(float);
+        pipelineDesc.Layout.Attributes = {{0, 3, 0, false}};
+        pipelineDesc.Topology = rhi::PrimitiveTopology::TriangleList;
+        pipelineDesc.Cull = rhi::CullMode::None;
+        pipelineDesc.DepthTest = false;
+        pipelineDesc.DepthWrite = false;
+        pipelineDesc.Blend = rhi::BlendMode::Disabled;
+
+        m_TonemapPipeline = m_Device.CreatePipeline(pipelineDesc);
+        if (!m_TonemapPipeline || !m_TonemapPipeline->IsValid())
+        {
+            GE_CORE_ERROR("Renderer：色调映射管线创建失败");
+            return false;
+        }
+
+        rhi::BufferDesc bufferDesc;
+        bufferDesc.Size = sizeof(kFullscreenTriangleVertices);
+        bufferDesc.Usage = rhi::BufferUsage::Vertex;
+        bufferDesc.DebugName = "FullscreenTriangle";
+        m_FullscreenTriangle = m_Device.CreateBuffer(bufferDesc, kFullscreenTriangleVertices);
+        if (!m_FullscreenTriangle)
+        {
+            GE_CORE_ERROR("Renderer：全屏三角形缓冲创建失败");
+            return false;
+        }
+
+        return true;
+    }
+
+    void Renderer::SetShadowMapSize(std::uint32_t size)
+    {
+        const std::uint32_t clamped = size < 256 ? 256 : (size > 4096 ? 4096 : size);
+        if (clamped == m_ShadowMapSize && m_ShadowTarget)
+        {
+            return;
+        }
+        CreateShadowResources(clamped);
+    }
+
+    bool Renderer::EnsureHdrTarget(std::uint32_t width, std::uint32_t height)
+    {
+        if (m_HdrTarget && m_HdrWidth == width && m_HdrHeight == height)
+        {
+            return true;
+        }
+
+        rhi::FramebufferDesc desc;
+        desc.Width = width;
+        desc.Height = height;
+        desc.HasColor = true;
+        desc.HasDepth = true;
+        desc.ColorFormat = rhi::TextureFormat::RGBA16F;
+        desc.SampleableDepth = false;
+        desc.DebugName = "HdrTarget";
+
+        m_HdrTarget = m_Device.CreateFramebuffer(desc);
+        if (!m_HdrTarget || !m_HdrTarget->IsValid())
+        {
+            GE_CORE_ERROR("Renderer：HDR 渲染目标创建失败（{0}x{1}）", width, height);
+            m_HdrTarget.reset();
+            return false;
+        }
+
+        m_HdrWidth = width;
+        m_HdrHeight = height;
+        return true;
+    }
+
+    glm::mat4 Renderer::ComputeLightSpaceMatrix(const std::vector<RenderItem>& items, const glm::vec3& lightDirection) const
+    {
+        // 用待绘制物体的包围盒决定正交投影范围，避免固定尺寸导致精度浪费
+        glm::vec3 boundsMin(std::numeric_limits<float>::max());
+        glm::vec3 boundsMax(-std::numeric_limits<float>::max());
+
+        for (const RenderItem& item : items)
+        {
+            const glm::vec3 position(item.Model[3]);
+            boundsMin = glm::min(boundsMin, position);
+            boundsMax = glm::max(boundsMax, position);
+        }
+
+        if (items.empty())
+        {
+            boundsMin = glm::vec3(-5.0f);
+            boundsMax = glm::vec3(5.0f);
+        }
+
+        const glm::vec3 center = (boundsMin + boundsMax) * 0.5f;
+        float radius = glm::length(boundsMax - boundsMin) * 0.5f + 2.0f;
+        radius = glm::max(radius, 1.0f);
+
+        const glm::vec3 direction = glm::length(lightDirection) > 1.0e-6f ? glm::normalize(lightDirection)
+                                                                         : glm::vec3(0.0f, -1.0f, 0.0f);
+        // 光源沿方向的反方向往后退，构造正交相机
+        const glm::vec3 eye = center - direction * (radius * 2.0f);
+        const glm::vec3 up = std::abs(direction.y) > 0.99f ? glm::vec3(0.0f, 0.0f, 1.0f) : glm::vec3(0.0f, 1.0f, 0.0f);
+
+        const glm::mat4 view = glm::lookAt(eye, center, up);
+        const glm::mat4 projection = glm::ortho(-radius, radius, -radius, radius, 0.05f, radius * 4.0f + 1.0f);
+        return projection * view;
+    }
+
+    void Renderer::RenderShadowPass(const std::vector<RenderItem>& items)
+    {
+        if (!m_ShadowsEnabled || !m_ShadowTarget || !m_ShadowPipeline)
+        {
+            return;
+        }
+
+        rhi::RenderPassDesc pass;
+        pass.Target = m_ShadowTarget.get();
+        pass.ClearColorEnabled = false;
+        pass.ClearDepthEnabled = true;
+        pass.ViewportSize = {0, 0, m_ShadowMapSize, m_ShadowMapSize};
+
+        m_CommandBuffer->Begin();
+        m_CommandBuffer->BeginRenderPass(pass);
+        m_CommandBuffer->SetPipeline(m_ShadowPipeline.get());
+        m_CommandBuffer->SetUniform("uLightViewProjection", m_LightViewProjection);
+
+        MeshHandle lastMesh = kInvalidMeshHandle;
+        bool hasMesh = false;
+
+        for (const RenderItem& item : items)
+        {
+            if (!item.CastShadow)
+            {
+                continue;
+            }
+
+            const auto meshIt = m_Meshes.find(item.Mesh);
+            if (meshIt == m_Meshes.end())
+            {
+                continue;
+            }
+            const GpuMesh& mesh = *meshIt->second;
+
+            if (!hasMesh || item.Mesh != lastMesh)
+            {
+                m_CommandBuffer->BindVertexBuffer(mesh.VertexBuffer.get());
+                m_CommandBuffer->BindIndexBuffer(mesh.IndexBuffer.get(), rhi::IndexFormat::UInt32);
+                lastMesh = item.Mesh;
+                hasMesh = true;
+            }
+
+            m_CommandBuffer->SetUniform("uModel", item.Model);
+            m_CommandBuffer->DrawIndexed(mesh.IndexCount);
+            ++m_Stats.ShadowDrawCalls;
+        }
+
+        m_CommandBuffer->EndRenderPass();
+        m_CommandBuffer->End();
+    }
+
+    void Renderer::RenderTonemapPass()
+    {
+        if (!m_HdrTarget || !m_TonemapPipeline)
+        {
+            return;
+        }
+
+        rhi::RHITexture* hdrColor = m_HdrTarget->GetColorAttachment();
+        if (hdrColor == nullptr)
+        {
+            return;
+        }
+
+        std::uint32_t viewportWidth = m_ViewportWidth;
+        std::uint32_t viewportHeight = m_ViewportHeight;
+        if ((viewportWidth == 0 || viewportHeight == 0) && m_Target != nullptr)
+        {
+            viewportWidth = m_Target->GetWidth();
+            viewportHeight = m_Target->GetHeight();
+        }
+
+        rhi::RenderPassDesc pass;
+        pass.Target = m_Target;
+        pass.ClearColorEnabled = false; // 全屏三角形覆盖整个目标
+        pass.ClearDepthEnabled = false;
+        pass.ViewportSize = {0, 0, viewportWidth, viewportHeight};
+
+        m_CommandBuffer->Begin();
+        m_CommandBuffer->BeginRenderPass(pass);
+        m_CommandBuffer->SetPipeline(m_TonemapPipeline.get());
+        m_CommandBuffer->BindTexture(0, hdrColor);
+        m_CommandBuffer->BindSampler(0, m_LinearClampSampler.get());
+        m_CommandBuffer->SetUniform("uHdrColor", 0);
+        m_CommandBuffer->SetUniform("uExposure", m_Exposure);
+        m_CommandBuffer->BindVertexBuffer(m_FullscreenTriangle.get());
+        m_CommandBuffer->Draw(3);
+        m_CommandBuffer->EndRenderPass();
+        m_CommandBuffer->End();
     }
 
     MeshHandle Renderer::CreateMeshFromGeometry(std::string_view debugName,
@@ -383,9 +784,21 @@ void main()
 
         if (packing.Dropped > 0 && !m_WarnedLightOverflow)
         {
-            GE_CORE_WARN("Renderer：光源数量超过 {0}，已丢弃 {1} 个（后续换光源裁剪/分帧）",
-                         kMaxRendererLights, packing.Dropped);
+            GE_CORE_WARN("Renderer：光源数量超过 {0}，已丢弃 {1} 个", kMaxRendererLights, packing.Dropped);
             m_WarnedLightOverflow = true;
+        }
+
+        // 只有方向光参与阴影
+        bool hasDirectionalLight = false;
+        glm::vec3 directionalDirection(0.0f, -1.0f, 0.0f);
+        for (std::uint32_t i = 0; i < packing.Count; ++i)
+        {
+            if (lights[i].Type == GpuLightType::Directional)
+            {
+                hasDirectionalLight = true;
+                directionalDirection = lights[i].Direction;
+                break;
+            }
         }
 
         // ---- 3. 收集可见网格 ----
@@ -429,9 +842,18 @@ void main()
         m_Queue.SortOpaqueByMaterial();
         m_Stats.SortTimeMs = NowMs() - sortStart;
 
-        // ---- 5. 提交 ----
-        const double submitStart = NowMs();
+        const std::vector<RenderItem>& items = m_Queue.GetItems();
 
+        // ---- 5. 阴影 Pass ----
+        const double shadowStart = NowMs();
+        if (m_ShadowsEnabled && hasDirectionalLight && !items.empty())
+        {
+            m_LightViewProjection = ComputeLightSpaceMatrix(items, directionalDirection);
+            RenderShadowPass(items);
+        }
+        m_Stats.ShadowTimeMs = NowMs() - shadowStart;
+
+        // ---- 6. 主 Pass（HDR）----
         std::uint32_t viewportWidth = m_ViewportWidth;
         std::uint32_t viewportHeight = m_ViewportHeight;
         if ((viewportWidth == 0 || viewportHeight == 0) && m_Target != nullptr)
@@ -439,9 +861,19 @@ void main()
             viewportWidth = m_Target->GetWidth();
             viewportHeight = m_Target->GetHeight();
         }
+        if (viewportWidth == 0 || viewportHeight == 0)
+        {
+            viewportWidth = 1280;
+            viewportHeight = 720;
+        }
+
+        const bool hdrReady = EnsureHdrTarget(viewportWidth, viewportHeight);
+        const double submitStart = NowMs();
+
+        rhi::RHIFramebuffer* sceneTarget = hdrReady ? m_HdrTarget.get() : m_Target;
 
         rhi::RenderPassDesc pass;
-        pass.Target = m_Target;
+        pass.Target = sceneTarget;
         pass.ClearColor = m_ClearColor;
         pass.ViewportSize = {0, 0, viewportWidth, viewportHeight};
 
@@ -451,13 +883,34 @@ void main()
         m_CommandBuffer->BindTexture(0, m_DefaultTexture.get());
         m_CommandBuffer->BindSampler(0, m_Sampler.get());
 
+        // 阴影贴图绑定到 1 号槽
+        if (hdrReady && m_ShadowsEnabled && hasDirectionalLight && m_ShadowTarget != nullptr)
+        {
+            if (rhi::RHITexture* shadowTexture = m_ShadowTarget->GetDepthAttachment())
+            {
+                m_CommandBuffer->BindTexture(1, shadowTexture);
+                m_CommandBuffer->BindSampler(1, m_ShadowSampler.get());
+                m_CommandBuffer->SetUniform("uShadowMap", 1);
+                m_CommandBuffer->SetUniform("uLightSpaceMatrix", m_LightViewProjection);
+                m_CommandBuffer->SetUniform("uShadowEnabled", 1);
+                m_CommandBuffer->SetUniform("uShadowBias", 0.0035f);
+                m_CommandBuffer->SetUniform("uShadowTexelSize",
+                                            glm::vec2(1.0f / static_cast<float>(m_ShadowMapSize),
+                                                      1.0f / static_cast<float>(m_ShadowMapSize)));
+            }
+        }
+        else
+        {
+            m_CommandBuffer->SetUniform("uShadowEnabled", 0);
+        }
+
         // 相机与环境
         m_CommandBuffer->SetUniform("uViewProjection", viewProjection);
         m_CommandBuffer->SetUniform("uCameraPosition", cameraPosition);
         m_CommandBuffer->SetUniform("uTexture", 0);
         m_CommandBuffer->SetUniform("uAmbient", m_Ambient);
 
-        // 光源数组（SoA 打包后一次性上传）
+        // 光源数组
         if (packing.Count > 0)
         {
             glm::vec3 positions[kMaxRendererLights];
@@ -493,13 +946,13 @@ void main()
             m_CommandBuffer->SetUniform("uLightCount", 0);
         }
 
-        // 逐实体提交：同材质只上传一次材质 uniform，同网格只绑定一次缓冲
+        // 逐实体提交
         std::uint64_t lastMaterialKey = 0;
         MeshHandle lastMesh = kInvalidMeshHandle;
         bool hasMaterial = false;
         bool hasMesh = false;
 
-        for (const RenderItem& item : m_Queue.GetItems())
+        for (const RenderItem& item : items)
         {
             const auto meshIt = m_Meshes.find(item.Mesh);
             if (meshIt == m_Meshes.end())
@@ -543,6 +996,13 @@ void main()
 
         m_CommandBuffer->EndRenderPass();
         m_CommandBuffer->End();
+
+        // ---- 7. 色调映射到最终目标 ----
+        if (hdrReady)
+        {
+            RenderTonemapPass();
+        }
+
         m_Stats.SubmitTimeMs = NowMs() - submitStart;
     }
 }

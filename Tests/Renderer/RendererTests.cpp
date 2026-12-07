@@ -6,6 +6,7 @@
 // =============================================================================
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <memory>
@@ -69,17 +70,59 @@ namespace
         scene.GetRegistry().AddComponent<ge::CameraComponent>(camera, 60.0f, 0.1f, 100.0f);
     }
 
-    void AddSunLight(ge::Scene& scene, float intensity = 3.0f)
+    void AddSunLight(ge::Scene& scene, float intensity, const glm::vec3& rotation)
     {
         const ge::Entity sun = scene.CreateEntity("Sun");
         auto& transform = scene.GetRegistry().AddComponent<ge::TransformComponent>(sun);
-        transform.Rotation = {0.0f, 0.0f, 0.0f}; // 未旋转：光线沿 -Z 传播，正面朝 +Z 的物体被照到
+        transform.Rotation = rotation; // 未旋转：光线沿 -Z 传播
         transform.Dirty = true;
 
         auto& light = scene.GetRegistry().AddComponent<ge::LightComponent>(sun);
         light.Type = ge::LightType::Directional;
         light.Color = {1.0f, 1.0f, 1.0f};
         light.Intensity = intensity;
+    }
+
+    void AddSunLight(ge::Scene& scene, float intensity = 3.0f)
+    {
+        AddSunLight(scene, intensity, glm::vec3(0.0f, 0.0f, 0.0f));
+    }
+
+    // ACES（Narkowicz 近似）+ gamma，与 tonemap 着色器保持一致，用于精确断言
+    int TonemappedChannel(float linear)
+    {
+        constexpr float a = 2.51f;
+        constexpr float b = 0.03f;
+        constexpr float c = 2.43f;
+        constexpr float d = 0.59f;
+        constexpr float e = 0.14f;
+
+        const float mapped = std::clamp((linear * (a * linear + b)) / (linear * (c * linear + d) + e), 0.0f, 1.0f);
+        return static_cast<int>(std::lround(std::pow(mapped, 1.0f / 2.2f) * 255.0f));
+    }
+
+    ge::MeshHandle CreateCubeMesh(ge::Renderer& renderer, const char* name)
+    {
+        const auto vertices = ge::geometry::MakeCubeVertices(0.5f);
+        const auto indices = ge::geometry::MakeCubeIndices();
+        return renderer.CreateMeshFromGeometry(name, vertices.data(), static_cast<std::uint32_t>(vertices.size()),
+                                               indices.data(), static_cast<std::uint32_t>(indices.size()));
+    }
+
+    ge::Entity AddCubeEntity(ge::Scene& scene, const char* meshName, const glm::vec3& position, const glm::vec4& albedo)
+    {
+        const ge::Entity entity = scene.CreateEntity("Cube");
+        auto& transform = scene.GetRegistry().AddComponent<ge::TransformComponent>(entity);
+        transform.Position = position;
+        transform.Dirty = true;
+
+        auto& mesh = scene.GetRegistry().AddComponent<ge::MeshComponent>(entity);
+        mesh.SourcePath = meshName;
+
+        auto& material = scene.GetRegistry().AddComponent<ge::MaterialComponent>(entity);
+        material.Albedo = albedo;
+        material.Roughness = 0.85f;
+        return entity;
     }
 
     ge::Entity AddQuadEntity(ge::Scene& scene, const char* meshName = kQuadMeshName, const glm::vec4& albedo = {1.0f, 0.0f, 0.0f, 1.0f})
@@ -166,7 +209,7 @@ namespace
             m_Device->EndFrame();
         }
 
-        Pixel ReadCenterPixel()
+        Pixel ReadPixel(std::uint32_t x, std::uint32_t y)
         {
             std::vector<std::uint8_t> pixels;
             if (!m_Device->ReadPixels(m_Framebuffer.get(), 0, 0, pixels))
@@ -175,9 +218,36 @@ namespace
                 return {};
             }
 
-            const std::size_t index =
-                (static_cast<std::size_t>(kTargetSize / 2) * kTargetSize + kTargetSize / 2) * 4u;
+            const std::size_t index = (static_cast<std::size_t>(y) * kTargetSize + x) * 4u;
+            if (index + 3 >= pixels.size())
+            {
+                ADD_FAILURE() << "像素坐标越界";
+                return {};
+            }
             return {pixels[index + 0], pixels[index + 1], pixels[index + 2], pixels[index + 3]};
+        }
+
+        Pixel ReadCenterPixel()
+        {
+            return ReadPixel(kTargetSize / 2, kTargetSize / 2);
+        }
+
+        // 全图像素平均亮度（0~255），用于判断「阴影是否让画面整体变暗」
+        double AverageBrightness()
+        {
+            std::vector<std::uint8_t> pixels;
+            if (!m_Device->ReadPixels(m_Framebuffer.get(), 0, 0, pixels))
+            {
+                return 0.0;
+            }
+
+            double sum = 0.0;
+            const std::size_t pixelCount = pixels.size() / 4u;
+            for (std::size_t i = 0; i < pixelCount; ++i)
+            {
+                sum += pixels[i * 4u + 0] + pixels[i * 4u + 1] + pixels[i * 4u + 2];
+            }
+            return pixelCount > 0 ? sum / (3.0 * static_cast<double>(pixelCount)) : 0.0;
         }
 
         std::unique_ptr<ge::Window> m_Window;
@@ -292,11 +362,13 @@ TEST_F(RendererTest, InvisibleMeshIsSkipped)
 
     RenderScene(scene);
 
-    // 清屏色 0.07 / 0.08 / 0.10 → 18 / 20 / 26
+    // 清屏色经过 HDR → ACES → gamma，不再是原始值；
+    // 用「中心与角落像素一致」证明中心没有被任何物体覆盖
     const Pixel center = ReadCenterPixel();
-    EXPECT_NEAR(center.R, 18, 3);
-    EXPECT_NEAR(center.G, 20, 3);
-    EXPECT_NEAR(center.B, 26, 3);
+    const Pixel corner = ReadPixel(2, 2);
+    EXPECT_EQ(center.R, corner.R);
+    EXPECT_EQ(center.G, corner.G);
+    EXPECT_EQ(center.B, corner.B);
 
     EXPECT_EQ(m_Renderer->GetStats().VisibleMeshes, 0u);
     EXPECT_EQ(m_Renderer->GetStats().DrawCalls, 0u);
@@ -337,6 +409,9 @@ TEST_F(RendererTest, MultipleEntitiesProduceMatchingDrawCalls)
         auto& transform = scene.GetRegistry().GetComponent<ge::TransformComponent>(entity);
         transform.Position = {static_cast<float>(i) * 2.5f - 2.5f, 0.0f, 0.0f};
         transform.Dirty = true;
+
+        // 粗糙度高一些，避免镜面高光把绿色洗白
+        scene.GetRegistry().GetComponent<ge::MaterialComponent>(entity).Roughness = 0.9f;
     }
 
     RenderScene(scene);
@@ -348,10 +423,10 @@ TEST_F(RendererTest, MultipleEntitiesProduceMatchingDrawCalls)
     EXPECT_EQ(stats.MaterialSwitches, 1u) << "三种实体材质相同，材质 uniform 只应上传一次";
     EXPECT_EQ(stats.MeshSwitches, 1u) << "同一网格只应绑定一次";
 
-    // 中间那个实体在视野中心，应该是绿色
+    // 中间那个实体在视野中心，应该是绿色（ACES 会压缩饱和度，所以用相对差判断）
     const Pixel center = ReadCenterPixel();
     EXPECT_GT(center.G, center.R + 60);
-    EXPECT_GT(center.G, center.B + 60);
+    EXPECT_GT(center.G, center.B + 40);
 }
 
 // -----------------------------------------------------------------------------
@@ -416,6 +491,56 @@ TEST_F(RendererTest, CollectsMultipleLightsFromScene)
     EXPECT_EQ(m_Renderer->GetStats().LightsUsed, 2u);
     EXPECT_EQ(m_Renderer->GetStats().LightsDropped, 0u);
     EXPECT_EQ(m_Renderer->GetStats().DrawCalls, 1u);
+}
+
+// -----------------------------------------------------------------------------
+// HDR → ACES → gamma：清屏的线性色必须精确映射到预期输出
+// -----------------------------------------------------------------------------
+TEST_F(RendererTest, AppliesAcesTonemapAndGamma)
+{
+    m_Renderer->SetClearColor({0.5f, 0.25f, 0.125f, 1.0f});
+
+    ge::Scene scene("Tonemap");
+    scene.OnViewportResize(kTargetSize, kTargetSize);
+    AddCamera(scene, {0.0f, 0.0f, 3.0f}, {0.0f, 0.0f, 0.0f});
+
+    RenderScene(scene);
+
+    const Pixel center = ReadCenterPixel();
+    EXPECT_NEAR(center.R, TonemappedChannel(0.5f), 2) << "线性 0.5 经 ACES+gamma 的期望值";
+    EXPECT_NEAR(center.G, TonemappedChannel(0.25f), 2);
+    EXPECT_NEAR(center.B, TonemappedChannel(0.125f), 2);
+}
+
+// -----------------------------------------------------------------------------
+// 阴影：正上方的方向光，上方立方体应把下方立方体压暗
+// -----------------------------------------------------------------------------
+TEST_F(RendererTest, ShadowsDarkenOccludedGeometry)
+{
+    const ge::MeshHandle cube = CreateCubeMesh(*m_Renderer, "test://cube");
+    ASSERT_NE(cube, ge::kInvalidMeshHandle);
+
+    ge::Scene scene("Shadows");
+    scene.OnViewportResize(kTargetSize, kTargetSize);
+    AddCamera(scene, {0.0f, 3.0f, 8.0f}, {0.0f, 0.5f, 0.0f});
+    AddSunLight(scene, 4.0f, {-90.0f, 0.0f, 0.0f}); // 光线朝下
+
+    AddCubeEntity(scene, "test://cube", {0.0f, 0.0f, 0.0f}, {0.9f, 0.9f, 0.9f, 1.0f});
+    AddCubeEntity(scene, "test://cube", {0.0f, 1.3f, 0.0f}, {0.9f, 0.9f, 0.9f, 1.0f});
+
+    m_Renderer->SetShadowsEnabled(false);
+    RenderScene(scene);
+    const double brightnessWithoutShadows = AverageBrightness();
+    EXPECT_EQ(m_Renderer->GetStats().ShadowDrawCalls, 0u);
+
+    m_Renderer->SetShadowsEnabled(true);
+    RenderScene(scene);
+    const double brightnessWithShadows = AverageBrightness();
+    EXPECT_EQ(m_Renderer->GetStats().ShadowDrawCalls, 2u) << "两个立方体都应写入阴影贴图";
+
+    EXPECT_LT(brightnessWithShadows, brightnessWithoutShadows)
+        << "开启阴影后，被遮挡区域应变暗（无阴影 " << brightnessWithoutShadows << " / 有阴影 "
+        << brightnessWithShadows << "）";
 }
 
 // -----------------------------------------------------------------------------

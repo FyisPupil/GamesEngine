@@ -2,7 +2,7 @@
 
 基于现代 C++ 的模块化游戏引擎：ECS + RHI（跨图形 API 抽象）+ OpenGL 后端，逐步扩展到 Vulkan。
 
-> 开发阶段：**阶段 07 第 2 步完成**（PBR 材质 + 多光源 + 材质分桶）
+> 开发阶段：**阶段 07 完成**（PBR 材质 + 多光源 + 方向光阴影 + HDR/ACES 色调映射）
 
 ## 当前能力
 
@@ -14,14 +14,14 @@
 | Render/Geometry | ✅ | 立方体几何生成（CCW 绕序，带单测保证） |
 | ECS | ✅ | 基于 EnTT 4.0 的 Registry / System，实体与组件生命周期管理 |
 | Scene | ✅ | Transform 层级、Movement/Transform/Camera 系统、SceneManager、JSON 序列化 |
-| RHI | ✅ | 设备 / 缓冲 / 着色器 / 管线 / 命令缓冲 / 纹理 / 采样器 / 帧缓冲 / uniform 数组 / 像素回读 |
-| OpenGL Backend | ✅ | 手写 GL loader（73 个函数）+ 全套资源实现 |
-| Renderer | 🚧 | PBR（GGX + Smith + Schlick）、多光源（方向/点/聚光，≤16 打包）、材质分桶排序、渲染统计 |
+| RHI | ✅ | 设备 / 缓冲 / 着色器 / 管线 / 命令缓冲 / 纹理（含 RGBA16F、可采样深度）/ 采样器 / 帧缓冲 / uniform 数组 / 像素回读 |
+| OpenGL Backend | ✅ | 手写 GL loader（74 个函数）+ 全套资源实现 |
+| Renderer | ✅ | PBR（GGX/Smith/Schlick）、多光源（≤16）、材质分桶、方向光阴影（PCF）、HDR + ACES + gamma |
 | Resources / Physics / Editor | ⬜ | 阶段 08 起 |
 
-实测数据（Debug，RTX 5080）：1000 实体创建 2.7 ms，场景更新 1.0 ms/帧；
-1004 个网格 + 5 个光源（1 方向光 / 3 点光 / 1 聚光）时：只发生 **9 次材质切换、1 次网格绑定**，
-收集 0.89 ms / 排序 0.14 ms / 提交 1.55 ms，110+ FPS。
+实测数据（Debug，RTX 5080）：1000 实体创建 2.7 ms，场景更新 0.9 ms/帧；
+1004 个网格 + 5 个光源（1 方向光 / 3 点光 / 1 聚光）+ 2048² 阴影贴图时：
+只发生 **9 次材质切换、1 次网格绑定**，收集 0.85 ms / 排序 0.14 ms / 提交 1.6 ms，110+ FPS。
 
 ## 架构约束
 
@@ -70,7 +70,7 @@ cmake --build --preset engine-only-debug
 ctest --test-dir build -C Debug --output-on-failure
 ```
 
-当前 96 个用例（Core / Camera / 几何 / ECS / Scene / 序列化 / 离屏渲染 / Renderer / 光源打包 / 材质键），
+当前 98 个用例（Core / Camera / 几何 / ECS / Scene / 序列化 / 离屏渲染 / Renderer / 光源打包 / 材质键 / 阴影 / 色调映射），
 Debug 与 Release 均全绿。
 
 其中 `Tests/RHI/OpenGLOffscreenTests.cpp` 是真正的集成测试：创建隐藏窗口拿到
@@ -110,7 +110,7 @@ shaders/                着色器源文件（旧 Demo 用）
 | 04 | ECS + Scene + 序列化 | ✅ |
 | 05 | RHI 抽象层 + OpenGL 后端三角形 | ✅ |
 | 06 | RHI 完整化（纹理/采样器/帧缓冲/Uniform）+ 立方体 | ✅ |
-| 07 | Renderer（场景渲染 / PBR / 阴影 / 后处理） | 🚧 第 2 步完成（PBR + 多光源 + 材质分桶），下一步阴影与色调映射 |
+| 07 | Renderer（场景渲染 / PBR / 阴影 / 后处理） | ✅ PBR + 多光源 + 材质分桶 + 方向光阴影 + HDR/ACES |
 | 08 | 资源管理 | ⬜ |
 | 09 | 物理与动画 | ⬜ |
 | 10 | 编辑器（ImGui） | ⬜ |

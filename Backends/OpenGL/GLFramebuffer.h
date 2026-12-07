@@ -26,6 +26,7 @@ namespace ge::rhi
         bool IsValid() const override { return m_Valid; }
 
         RHITexture* GetColorAttachment() override;
+        RHITexture* GetDepthAttachment() override;
 
         unsigned int GetHandle() const { return m_Handle; }
 
@@ -36,6 +37,7 @@ namespace ge::rhi
         unsigned int m_Handle = 0;
         unsigned int m_DepthRenderbuffer = 0;
         std::unique_ptr<GLTexture> m_Color;
+        std::unique_ptr<GLTexture> m_DepthTexture;
         std::uint32_t m_Width = 0;
         std::uint32_t m_Height = 0;
         bool m_Valid = false;

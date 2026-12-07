@@ -25,5 +25,8 @@ namespace ge::rhi
 
         // 颜色附件；仅深度目标时返回 nullptr
         virtual RHITexture* GetColorAttachment() = 0;
+
+        // 深度附件纹理；深度是 renderbuffer 时返回 nullptr
+        virtual RHITexture* GetDepthAttachment() = 0;
     };
 }
